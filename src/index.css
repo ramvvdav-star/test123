@@ -1,52 +1,62 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Cinzel", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --color-royal: #0F294A;
+  --color-royal-deep: #091B33;
+  --color-royal-light: #1B4170;
+  --color-forest: #183F35;
+  --color-navy: #192B43;
+  --color-gold: #D4AD60;
+  --color-gold-muted: #B68F43;
+  --color-ivory: #F7F6F1;
+  --color-ivory-deep: #ECE9DF;
+  --color-charcoal: #1E242B;
+  --color-ink-muted: #525B66;
+
+  --font-serif: "Playfair Display", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-royal-navy: #0B1F3A;
-  --color-royal-navy-light: #152D4F;
-  --color-royal-gold: #B48A3E;
-  --color-royal-gold-soft: #C9A55A;
-  --color-royal-ivory: #FAF9F6;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
+    color: var(--color-charcoal);
+    background-color: var(--color-ivory);
     scroll-behavior: smooth;
   }
 
-  h1, h2, .font-display {
+  body {
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-editorial {
+    font-family: var(--font-serif);
     text-wrap: balance;
   }
 
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
-  }
-
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible {
-    outline: 2px solid #B48A3E;
+  :focus-visible {
+    outline: 2px solid #D4AD60;
     outline-offset: 2px;
   }
 }
 
+@media print {
+  aside, header, nav, .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-
-@media print {
-  .no-print {
-    display: none !important;
   }
 }

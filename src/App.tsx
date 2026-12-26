@@ -1,400 +1,446 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  Bell,
-  BookOpen,
-  Briefcase,
-  Building2,
-  Bus,
-  CalendarDays,
-  CheckSquare,
-  FileSpreadsheet,
-  LayoutDashboard,
-  Radio,
-  ShieldCheck,
-  Users,
-  Wallet,
-} from 'lucide-react';
-import { ROLE_LABEL } from './shared/rbac';
-import type { UserRole } from './shared/types';
-import {
-  apiRequest,
-  setAuthToken,
-  type PortalBootstrapPayload,
-} from './lib/api';
-import { formatINR } from './lib/format';
-import { PortalLayout, type NavItem } from './components/PortalLayout';
-import { PublicEntryPage } from './components/PublicEntryPage';
-import { KpiStrip, SectionHeading, StatusText, ToastNotice } from './components/DataPrimitives';
-import { AccountsAndRbacModule } from './components/modules/AccountsAndRbacModule';
-import { RfidConsoleModule } from './components/modules/RfidConsoleModule';
-import { AccountingModule } from './components/modules/AccountingModule';
-import { AcademicsModule } from './components/modules/AcademicsModule';
-import { OperationsModule } from './components/modules/OperationsModule';
-import { ParentPortalView, StudentPortalView } from './components/modules/FamilyPortalsModule';
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
-function getNavForRole(role: UserRole): NavItem[] {
-  switch (role) {
-    case 'super_admin':
-      return [
-        { id: 'overview', label: 'Command Overview', icon: LayoutDashboard },
-        { id: 'accounts', label: 'Accounts & RBAC', icon: Users },
-        { id: 'accounting', label: 'Fee Ledger', icon: Wallet },
-        { id: 'rfid', label: 'RFID Gateway', icon: Radio },
-        { id: 'early-warning', label: 'Early Warnings', icon: AlertTriangle },
-        { id: 'attendance', label: 'Attendance', icon: CheckSquare },
-        { id: 'timetable', label: 'Timetable', icon: CalendarDays },
-        { id: 'exams', label: 'Examinations', icon: FileSpreadsheet },
-        { id: 'library', label: 'Library', icon: BookOpen },
-        { id: 'transport', label: 'Transport', icon: Bus },
-        { id: 'hr-payroll', label: 'HR & Payroll', icon: Briefcase },
-        { id: 'admin-ops', label: 'Campus Ops', icon: Building2 },
-        { id: 'notifications', label: 'Notifications', icon: Bell },
-        { id: 'audit-report', label: 'Backups & Audit', icon: ShieldCheck },
-      ];
-    case 'admin':
-      return [
-        { id: 'overview', label: 'Admin Overview', icon: LayoutDashboard },
-        { id: 'accounts', label: 'Accounts & Staff', icon: Users },
-        { id: 'admin-ops', label: 'Admissions & Ops', icon: Building2 },
-        { id: 'attendance', label: 'Attendance', icon: CheckSquare },
-        { id: 'rfid', label: 'RFID Devices', icon: Radio },
-        { id: 'accounting', label: 'Fees & Receipts', icon: Wallet },
-        { id: 'hr-payroll', label: 'HR & Leaves', icon: Briefcase },
-        { id: 'transport', label: 'Transport', icon: Bus },
-        { id: 'library', label: 'Library', icon: BookOpen },
-        { id: 'notifications', label: 'Notifications', icon: Bell },
-        { id: 'audit-report', label: 'Readiness Report', icon: ShieldCheck },
-      ];
-    case 'principal':
-      return [
-        { id: 'overview', label: 'Academic Command', icon: LayoutDashboard },
-        { id: 'early-warning', label: 'Early Warnings', icon: AlertTriangle },
-        { id: 'attendance', label: 'Attendance', icon: CheckSquare },
-        { id: 'exams', label: 'Examinations', icon: FileSpreadsheet },
-        { id: 'timetable', label: 'Timetable', icon: CalendarDays },
-        { id: 'accounts', label: 'Staff & Students', icon: Users },
-        { id: 'hr-payroll', label: 'Leave Approvals', icon: Briefcase },
-        { id: 'notifications', label: 'Notices', icon: Bell },
-      ];
-    case 'accountant':
-      return [
-        { id: 'overview', label: 'Finance Overview', icon: LayoutDashboard },
-        { id: 'accounting', label: 'Fees & Ledger', icon: Wallet },
-        { id: 'hr-payroll', label: 'Payroll Runs', icon: Briefcase },
-        { id: 'admin-ops', label: 'Expenses & Assets', icon: Building2 },
-        { id: 'notifications', label: 'Alerts', icon: Bell },
-      ];
-    case 'teacher':
-      return [
-        { id: 'overview', label: 'Classroom Overview', icon: LayoutDashboard },
-        { id: 'attendance', label: 'Bulk Attendance', icon: CheckSquare },
-        { id: 'homework', label: 'Homework', icon: BookOpen },
-        { id: 'exams', label: 'Marks Entry', icon: FileSpreadsheet },
-        { id: 'timetable', label: 'Timetable', icon: CalendarDays },
-        { id: 'accounts', label: 'Add Section Student', icon: Users },
-        { id: 'early-warning', label: 'At-Risk Students', icon: AlertTriangle },
-        { id: 'hr-payroll', label: 'My Leaves', icon: Briefcase },
-      ];
-    case 'parent':
-      return [
-        { id: 'overview', label: 'Children & Fees', icon: LayoutDashboard },
-        { id: 'notifications', label: 'Alerts', icon: Bell },
-      ];
-    case 'student':
-      return [
-        { id: 'overview', label: 'My Workspace', icon: LayoutDashboard },
-        { id: 'timetable', label: 'Timetable', icon: CalendarDays },
-        { id: 'library', label: 'Library', icon: BookOpen },
-        { id: 'notifications', label: 'Notices', icon: Bell },
-      ];
-    case 'librarian':
-      return [
-        { id: 'library', label: 'Library Circulation', icon: BookOpen },
-        { id: 'hr-payroll', label: 'My Leaves & Pay', icon: Briefcase },
-        { id: 'notifications', label: 'Notices', icon: Bell },
-      ];
-    case 'employee':
-      return [
-        { id: 'hr-payroll', label: 'Self-Service HR', icon: Briefcase },
-        { id: 'admin-ops', label: 'Assigned Inventory', icon: Building2 },
-        { id: 'notifications', label: 'Notices', icon: Bell },
-      ];
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { LoadingScreen } from './components/MotionPrimitives';
+import { PWAUpdateToast } from './components/PwaControls';
+import { AuthProvider, getPortalPathForRole, useAuth } from './context/AuthContext';
+import { SchoolDataProvider } from './context/SchoolDataContext';
+import { PublicLayout } from './layouts/PublicLayout';
+import { HomePage } from './pages/HomePage';
+import type { UserRole } from './types/school';
+
+// Lazy-loaded public pages for faster initial load on mobile networks
+const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
+const AcademicsPage = lazy(() => import('./pages/AcademicsPage').then((m) => ({ default: m.AcademicsPage })));
+const AcademicStagePage = lazy(() =>
+  import('./pages/AcademicStagePage').then((m) => ({ default: m.AcademicStagePage }))
+);
+const AchievementsPage = lazy(() =>
+  import('./pages/AchievementsPage').then((m) => ({ default: m.AchievementsPage }))
+);
+const ActivitiesPage = lazy(() =>
+  import('./pages/ActivitiesPage').then((m) => ({ default: m.ActivitiesPage }))
+);
+const AdmissionsPage = lazy(() =>
+  import('./pages/AdmissionsPage').then((m) => ({ default: m.AdmissionsPage }))
+);
+const AnnouncementDetailPage = lazy(() =>
+  import('./pages/AnnouncementDetailPage').then((m) => ({ default: m.AnnouncementDetailPage }))
+);
+const AnnouncementsPage = lazy(() =>
+  import('./pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage }))
+);
+const BeyondAcademicsPage = lazy(() =>
+  import('./pages/BeyondAcademicsPage').then((m) => ({ default: m.BeyondAcademicsPage }))
+);
+const ContactPage = lazy(() => import('./pages/ContactPage').then((m) => ({ default: m.ContactPage })));
+const FacilitiesPage = lazy(() =>
+  import('./pages/FacilitiesPage').then((m) => ({ default: m.FacilitiesPage }))
+);
+const FacultyPage = lazy(() => import('./pages/FacultyPage').then((m) => ({ default: m.FacultyPage })));
+const GalleryPage = lazy(() => import('./pages/GalleryPage').then((m) => ({ default: m.GalleryPage })));
+const PrivacyPolicyPage = lazy(() =>
+  import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPolicyPage }))
+);
+const TermsConditionsPage = lazy(() =>
+  import('./pages/LegalPages').then((m) => ({ default: m.TermsConditionsPage }))
+);
+const MandatoryDisclosuresPage = lazy(() =>
+  import('./pages/MandatoryDisclosuresPage').then((m) => ({ default: m.MandatoryDisclosuresPage }))
+);
+const PrincipalMessagePage = lazy(() =>
+  import('./pages/PrincipalMessagePage').then((m) => ({ default: m.PrincipalMessagePage }))
+);
+const VisionMissionPage = lazy(() =>
+  import('./pages/VisionMissionPage').then((m) => ({ default: m.VisionMissionPage }))
+);
+
+// Lazy-loaded Auth & Config pages
+const DemoAccountsPage = lazy(() =>
+  import('./pages/auth/DemoAccountsPage').then((m) => ({ default: m.DemoAccountsPage }))
+);
+const PortalLoginPage = lazy(() =>
+  import('./pages/auth/PortalLoginPage').then((m) => ({ default: m.PortalLoginPage }))
+);
+const SystemConfigPage = lazy(() =>
+  import('./pages/auth/SystemConfigPage').then((m) => ({ default: m.SystemConfigPage }))
+);
+
+// Lazy-loaded 9-Role ERP Portals (code-split into separate chunks)
+const AccountantPortalPage = lazy(() =>
+  import('./pages/portals/AccountantPortalPage').then((m) => ({ default: m.AccountantPortalPage }))
+);
+const AdminPortalPage = lazy(() =>
+  import('./pages/portals/AdminPortalPage').then((m) => ({ default: m.AdminPortalPage }))
+);
+const EmployeePortalPage = lazy(() =>
+  import('./pages/portals/EmployeePortalPage').then((m) => ({ default: m.EmployeePortalPage }))
+);
+const LibrarianPortalPage = lazy(() =>
+  import('./pages/portals/LibrarianPortalPage').then((m) => ({ default: m.LibrarianPortalPage }))
+);
+const ParentPortalPage = lazy(() =>
+  import('./pages/portals/ParentPortalPage').then((m) => ({ default: m.ParentPortalPage }))
+);
+const PrincipalPortalPage = lazy(() =>
+  import('./pages/portals/PrincipalPortalPage').then((m) => ({ default: m.PrincipalPortalPage }))
+);
+const StudentPortalPage = lazy(() =>
+  import('./pages/portals/StudentPortalPage').then((m) => ({ default: m.StudentPortalPage }))
+);
+const SuperAdminPortalPage = lazy(() =>
+  import('./pages/portals/SuperAdminPortalPage').then((m) => ({ default: m.SuperAdminPortalPage }))
+);
+const TeacherPortalPage = lazy(() =>
+  import('./pages/portals/TeacherPortalPage').then((m) => ({ default: m.TeacherPortalPage }))
+);
+
+// Lazy-loaded Centralized 360° Profile Pages (shared single components across all portals)
+const StudentProfilePage = lazy(() =>
+  import('./pages/profiles/StudentProfilePage').then((m) => ({ default: m.StudentProfilePage }))
+);
+const EmployeeProfilePage = lazy(() =>
+  import('./pages/profiles/EmployeeProfilePage').then((m) => ({ default: m.EmployeeProfilePage }))
+);
+
+const ScrollToTop: React.FC = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+};
+
+const ProtectedPortalRoute: React.FC<{
+  allowedRoles: UserRole[];
+  children: React.ReactNode;
+}> = ({ allowedRoles, children }) => {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <LoadingScreen label="Verifying portal access..." />;
   }
-}
+  if (!user) {
+    return <Navigate to={`/login?role=${allowedRoles[0]}`} replace />;
+  }
+  if (!allowedRoles.includes(user.role)) {
+    return <Navigate to={getPortalPathForRole(user.role)} replace />;
+  }
+  return <>{children}</>;
+};
 
 export default function App() {
-  const [darkMode, setDarkMode] = useState(false);
-  const [overview, setOverview] = useState<any>(null);
-  const [portalData, setPortalData] = useState<PortalBootstrapPayload | null>(null);
-  const [activeTab, setActiveTab] = useState('overview');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', darkMode);
-  }, [darkMode]);
-
-  const showNotice = useCallback((type: 'success' | 'error' | 'info', message: string) => {
-    setNotice({ type, message });
-    window.setTimeout(() => {
-      setNotice((prev) => (prev?.message === message ? null : prev));
-    }, 5500);
-  }, []);
-
-  const loadOverview = useCallback(async () => {
-    try {
-      const res = await apiRequest('/api/public/overview');
-      setOverview(res);
-    } catch (err: any) {
-      showNotice('error', err.message);
-    }
-  }, [showNotice]);
-
-  useEffect(() => {
-    loadOverview();
-  }, [loadOverview]);
-
-  const loadPortal = useCallback(async () => {
-    const res = await apiRequest<PortalBootstrapPayload>('/api/portal/bootstrap');
-    setPortalData(res);
-    return res;
-  }, []);
-
-  async function handleEnterSandbox(role: UserRole) {
-    setBusy(true);
-    setAuthError(null);
-    try {
-      const res = await apiRequest<{ token: string }>('/api/auth/sandbox', {
-        method: 'POST',
-        body: JSON.stringify({ role }),
-      });
-      setAuthToken(res.token);
-      await loadPortal();
-      const nav = getNavForRole(role);
-      setActiveTab(nav[0]?.id ?? 'overview');
-      showNotice('info', `Entered ${ROLE_LABEL[role]} portal in Simulated Sandbox Mode.`);
-    } catch (err: any) {
-      setAuthError(err.message);
-      showNotice('error', err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleLogin(email: string, password: string) {
-    setBusy(true);
-    setAuthError(null);
-    try {
-      const res = await apiRequest<{ token: string; user: { role: UserRole } }>('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email, password }),
-      });
-      setAuthToken(res.token);
-      await loadPortal();
-      setActiveTab(getNavForRole(res.user.role)[0]?.id ?? 'overview');
-      showNotice('success', 'Signed in with verified server session.');
-    } catch (err: any) {
-      setAuthError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSetupAdmin(password: string) {
-    setBusy(true);
-    setAuthError(null);
-    try {
-      const res = await apiRequest<{ token: string }>('/api/auth/setup', {
-        method: 'POST',
-        body: JSON.stringify({ password }),
-      });
-      setAuthToken(res.token);
-      await loadPortal();
-      await loadOverview();
-      setActiveTab('overview');
-      showNotice('success', 'One-time Super Admin credential claimed and hashed with scrypt.');
-    } catch (err: any) {
-      setAuthError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function handleSignOut() {
-    setAuthToken(null);
-    setPortalData(null);
-    setSearchQuery('');
-    setActiveTab('overview');
-  }
-
-  if (!portalData) {
-    return (
-      <>
-        <PublicEntryPage
-          overview={overview}
-          darkMode={darkMode}
-          onToggleDark={() => setDarkMode((d) => !d)}
-          onEnterSandbox={handleEnterSandbox}
-          onLogin={handleLogin}
-          onSetupAdmin={handleSetupAdmin}
-          authError={authError}
-          busy={busy}
-        />
-        <ToastNotice notice={notice} onDismiss={() => setNotice(null)} />
-      </>
-    );
-  }
-
-  const { session } = portalData;
-  const navItems = getNavForRole(session.role);
-
-  function renderExecutiveOverview() {
-    if (!portalData) return null;
-    if (session.role === 'parent') {
-      return (
-        <ParentPortalView
-          data={portalData}
-          onRefresh={async () => {
-            await loadPortal();
-          }}
-          onNotify={showNotice}
-        />
-      );
-    }
-    if (session.role === 'student') {
-      return (
-        <StudentPortalView
-          data={portalData}
-          onRefresh={async () => {
-            await loadPortal();
-          }}
-          onNotify={showNotice}
-        />
-      );
-    }
-
-    const totalConfirmed = portalData.student_balances.reduce((s, b) => s + b.net_paid, 0);
-    const pendingPayments = portalData.payment_transactions.filter((p) => p.status === 'Pending Verification').length;
-
-    return (
-      <div className="space-y-8">
-        <SectionHeading
-          title={`${ROLE_LABEL[session.role]} Command Overview`}
-          description={`${portalData.school.name} · Academic Session ${portalData.school.academic_year} · Signed in as ${session.full_name}`}
-        />
-
-        <KpiStrip
-          items={[
-            { label: 'Visible Students', value: portalData.students.length, meta: session.role === 'teacher' ? 'Assigned sections only' : 'Active directory' },
-            { label: 'Early Warnings', value: portalData.early_warnings.length, meta: 'Auto-detected risk flags' },
-            { label: 'Pending Payments', value: pendingPayments, meta: 'Awaiting bank verification' },
-            { label: 'Confirmed Fees', value: formatINR(totalConfirmed), meta: 'Immutable locked ledger' },
-          ]}
-        />
-
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-[#0D1E35] border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#0B1F3A] dark:text-white">
-                Announcements & Operational Notices
-              </h3>
-              <span className="text-xs text-slate-500">{portalData.announcements.length} active</span>
-            </div>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {portalData.announcements.map((a) => (
-                <div key={a.id} className="py-2.5 space-y-1">
-                  <p className="font-semibold text-[#0B1F3A] dark:text-white">{a.title}</p>
-                  <p className="text-slate-600 dark:text-slate-400">{a.body}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-[#0D1E35] border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#0B1F3A] dark:text-white">
-                Integration & Delivery Truthfulness
-              </h3>
-              <button
-                type="button"
-                onClick={() => setActiveTab(navItems.some((n) => n.id === 'audit-report') ? 'audit-report' : 'notifications')}
-                className="text-xs font-medium text-[#8A6A2C] dark:text-[#E5C989] hover:underline"
-              >
-                Inspect Report
-              </button>
-            </div>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {Object.entries(portalData.providers).slice(0, 5).map(([k, prov]) => (
-                <div key={k} className="py-2 flex items-center justify-between gap-3">
-                  <span className="text-slate-700 dark:text-slate-300 truncate">{prov.label}</span>
-                  <StatusText
-                    label={
-                      prov.status === 'awaiting_config'
-                        ? 'Awaiting config'
-                        : prov.status === 'active_local'
-                          ? 'Local Server'
-                          : 'Configured'
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  function renderActiveView() {
-    if (!portalData) return null;
-    const refresh = async () => {
-      await loadPortal();
-    };
-    switch (activeTab) {
-      case 'accounts':
-        return <AccountsAndRbacModule data={portalData} searchQuery={searchQuery} onRefresh={refresh} onNotify={showNotice} />;
-      case 'rfid':
-        return <RfidConsoleModule data={portalData} onRefresh={refresh} onNotify={showNotice} />;
-      case 'accounting':
-        return <AccountingModule data={portalData} onRefresh={refresh} onNotify={showNotice} />;
-      case 'early-warning':
-      case 'attendance':
-      case 'timetable':
-      case 'homework':
-      case 'exams':
-        return <AcademicsModule section={activeTab} data={portalData} onRefresh={refresh} onNotify={showNotice} />;
-      case 'library':
-      case 'transport':
-      case 'hr-payroll':
-      case 'admin-ops':
-      case 'notifications':
-      case 'audit-report':
-        return <OperationsModule section={activeTab} data={portalData} onRefresh={refresh} onNotify={showNotice} />;
-      default:
-        return renderExecutiveOverview();
-    }
-  }
-
   return (
-    <>
-      <PortalLayout
-        session={session}
-        navItems={navItems}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        darkMode={darkMode}
-        onToggleDark={() => setDarkMode((d) => !d)}
-        onSwitchSandboxRole={handleEnterSandbox}
-        onSignOut={handleSignOut}
-      >
-        {renderActiveView()}
-      </PortalLayout>
-      <ToastNotice notice={notice} onDismiss={() => setNotice(null)} />
-    </>
+    <SchoolDataProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <ScrollToTop />
+          <PWAUpdateToast />
+          <Suspense fallback={<LoadingScreen label="Loading module..." />}>
+            <Routes>
+              {/* Unified Role-Based Login, Demo Directory, System Config & Protected 9-Role ERP */}
+              <Route path="/login" element={<PortalLoginPage />} />
+              <Route path="/demo-accounts" element={<DemoAccountsPage />} />
+              <Route path="/config" element={<SystemConfigPage />} />
+              <Route path="/admin" element={<Navigate to="/portal/admin" replace />} />
+              <Route
+                path="/portal/super-admin"
+                element={
+                  <ProtectedPortalRoute allowedRoles={['super_admin']}>
+                    <SuperAdminPortalPage />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/portal/admin"
+                element={
+                  <ProtectedPortalRoute allowedRoles={['admin', 'super_admin']}>
+                    <AdminPortalPage />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/portal/librarian"
+                element={
+                  <ProtectedPortalRoute allowedRoles={['librarian']}>
+                    <LibrarianPortalPage />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/portal/accountant"
+                element={
+                  <ProtectedPortalRoute allowedRoles={['accountant']}>
+                    <AccountantPortalPage />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/portal/principal"
+                element={
+                  <ProtectedPortalRoute allowedRoles={['principal']}>
+                    <PrincipalPortalPage />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/portal/teacher"
+                element={
+                  <ProtectedPortalRoute allowedRoles={['teacher']}>
+                    <TeacherPortalPage />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/portal/parent"
+                element={
+                  <ProtectedPortalRoute allowedRoles={['parent']}>
+                    <ParentPortalPage />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/portal/student"
+                element={
+                  <ProtectedPortalRoute allowedRoles={['student']}>
+                    <StudentPortalPage />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/portal/employee"
+                element={
+                  <ProtectedPortalRoute allowedRoles={['employee']}>
+                    <EmployeePortalPage />
+                  </ProtectedPortalRoute>
+                }
+              />
+
+              {/* Centralized Dynamic 360° Profile Routes (per-record authorization enforced inside + RLS) */}
+              <Route
+                path="/students/:studentId"
+                element={
+                  <ProtectedPortalRoute
+                    allowedRoles={[
+                      'super_admin',
+                      'admin',
+                      'principal',
+                      'teacher',
+                      'accountant',
+                      'librarian',
+                      'parent',
+                      'student',
+                    ]}
+                  >
+                    <StudentProfilePage />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/teachers/:teacherId"
+                element={
+                  <ProtectedPortalRoute
+                    allowedRoles={['super_admin', 'admin', 'principal', 'teacher', 'accountant']}
+                  >
+                    <EmployeeProfilePage kind="teacher" />
+                  </ProtectedPortalRoute>
+                }
+              />
+              <Route
+                path="/staff/:staffId"
+                element={
+                  <ProtectedPortalRoute
+                    allowedRoles={[
+                      'super_admin',
+                      'admin',
+                      'principal',
+                      'accountant',
+                      'employee',
+                      'librarian',
+                    ]}
+                  >
+                    <EmployeeProfilePage kind="staff" />
+                  </ProtectedPortalRoute>
+                }
+              />
+
+              {/* Public Institutional Website */}
+              <Route
+                path="/"
+                element={
+                  <PublicLayout>
+                    <HomePage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/about"
+                element={
+                  <PublicLayout>
+                    <AboutPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/vision-mission"
+                element={
+                  <PublicLayout>
+                    <VisionMissionPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/principal-message"
+                element={
+                  <PublicLayout>
+                    <PrincipalMessagePage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/faculty"
+                element={
+                  <PublicLayout>
+                    <FacultyPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/academics"
+                element={
+                  <PublicLayout>
+                    <AcademicsPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/academics/:slug"
+                element={
+                  <PublicLayout>
+                    <AcademicStagePage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/admissions"
+                element={
+                  <PublicLayout>
+                    <AdmissionsPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/admission-enquiry"
+                element={
+                  <PublicLayout>
+                    <AdmissionsPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/facilities"
+                element={
+                  <PublicLayout>
+                    <FacilitiesPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/beyond-academics"
+                element={
+                  <PublicLayout>
+                    <BeyondAcademicsPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/activities"
+                element={
+                  <PublicLayout>
+                    <ActivitiesPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/events"
+                element={
+                  <PublicLayout>
+                    <ActivitiesPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/achievements"
+                element={
+                  <PublicLayout>
+                    <AchievementsPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/gallery"
+                element={
+                  <PublicLayout>
+                    <GalleryPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/announcements"
+                element={
+                  <PublicLayout>
+                    <AnnouncementsPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/announcements/:id"
+                element={
+                  <PublicLayout>
+                    <AnnouncementDetailPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/mandatory-public-disclosures"
+                element={
+                  <PublicLayout>
+                    <MandatoryDisclosuresPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/contact"
+                element={
+                  <PublicLayout>
+                    <ContactPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/privacy-policy"
+                element={
+                  <PublicLayout>
+                    <PrivacyPolicyPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/terms-and-conditions"
+                element={
+                  <PublicLayout>
+                    <TermsConditionsPage />
+                  </PublicLayout>
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+        </BrowserRouter>
+      </AuthProvider>
+    </SchoolDataProvider>
   );
 }

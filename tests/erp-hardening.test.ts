@@ -308,3 +308,129 @@ test('Constraint timetable detects infeasible overload and Early Warning flags a
   assert.ok(warnings.some((w) => w.student_id === 'stu-3'));
   assert.ok(warnings.some((w) => w.student_id === 'stu-5'));
 });
+
+test('Unified 180s RFID cooldown and Early Warning engine match production rules', async () => {
+  const { RFID_DUPLICATE_COOLDOWN_SECONDS, processRfidScanEvent } = await import('../src/services/rfidEngine.ts');
+  const { computeEarlyWarningAlerts } = await import('../src/services/analyticsEngine.ts');
+
+  assert.equal(RFID_DUPLICATE_COOLDOWN_SECONDS, 180);
+
+  const devices = [{
+    id: 'dev-1',
+    device_code: 'RIS-GATE-01',
+    location: 'Main Gate',
+    direction: 'Entry' as const,
+    firmware_version: 'v1',
+    connection_status: 'Online' as const,
+    auth_mode: 'HMAC-SHA256 Signed Webhook' as const,
+    secret_fingerprint: 'fp',
+    last_heartbeat_at: '',
+    last_sync_at: '',
+    pending_offline_count: 0,
+    is_active: true,
+  }];
+  const cards = [{
+    id: 'card-1',
+    card_uid: '04:AA:BB:CC',
+    student_id: 'stu-1',
+    status: 'Active' as const,
+    issued_at: '2026-04-01T00:00:00.000Z',
+    deactivated_at: '',
+    replaced_by_card_id: null,
+    notes: '',
+  }];
+  const students = [{
+    id: 'stu-1',
+    user_id: null,
+    admission_number: 'RIS-101',
+    full_name: 'Aryan Test',
+    date_of_birth: '2012-01-01',
+    gender: 'Male',
+    class_id: 'cls-10',
+    section_id: 'sec-10a',
+    roll_number: '1',
+    guardian_name: 'Parent',
+    phone: '9999999999',
+    email: 'a@ris.test',
+    address: 'Delhi',
+    blood_group: 'O+',
+    photo_url: '',
+    documents: [],
+    is_active: true,
+    is_sample: true,
+    created_at: '2026-04-01T00:00:00.000Z',
+  }];
+
+  const first = processRfidScanEvent({
+    devices,
+    cards,
+    events: [],
+    attendance: [],
+    students,
+    deviceCode: 'RIS-GATE-01',
+    cardUid: '04:AA:BB:CC',
+    eventTimestamp: '2026-12-27T08:00:00.000Z',
+    isSimulated: true,
+  });
+  assert.equal(first.accepted, true);
+
+  // 150s later MUST be blocked under unified 180s cooldown (old 120s rule would have accepted)
+  const blocked150 = processRfidScanEvent({
+    devices,
+    cards,
+    events: [first.eventRecord],
+    attendance: first.updatedAttendance,
+    students,
+    deviceCode: 'RIS-GATE-01',
+    cardUid: '04:AA:BB:CC',
+    eventTimestamp: '2026-12-27T08:02:30.000Z',
+    isSimulated: true,
+  });
+  assert.equal(blocked150.accepted, false);
+  assert.equal(blocked150.eventRecord.sync_status, 'Duplicate Blocked');
+
+  // 181s later MUST be accepted
+  const accepted181 = processRfidScanEvent({
+    devices,
+    cards,
+    events: [first.eventRecord],
+    attendance: first.updatedAttendance,
+    students,
+    deviceCode: 'RIS-GATE-01',
+    cardUid: '04:AA:BB:CC',
+    eventTimestamp: '2026-12-27T08:03:01.000Z',
+    isSimulated: true,
+  });
+  assert.equal(accepted181.accepted, true);
+
+  const mockSnapshot = {
+    classes: [{ id: 'cls-10', name: 'Class X', academic_year: '2026-2027', display_order: 1 }],
+    sections: [{ id: 'sec-10a', class_id: 'cls-10', name: 'A', class_teacher_id: null, room_number: '101' }],
+    students,
+    attendance: [
+      { id: 'a1', student_id: 'stu-1', class_id: 'cls-10', section_id: 'sec-10a', date: '2026-12-20', status: 'Absent', remarks: '', marked_by_teacher_id: null },
+      { id: 'a2', student_id: 'stu-1', class_id: 'cls-10', section_id: 'sec-10a', date: '2026-12-21', status: 'Absent', remarks: '', marked_by_teacher_id: null },
+      { id: 'a3', student_id: 'stu-1', class_id: 'cls-10', section_id: 'sec-10a', date: '2026-12-22', status: 'Absent', remarks: '', marked_by_teacher_id: null },
+    ],
+    examinations: [
+      { id: 'ex-1', name: 'UT1', academic_year: '2026-2027', start_date: '2026-08-01', end_date: '2026-08-05', is_published: true },
+      { id: 'ex-2', name: 'Mid-Term', academic_year: '2026-2027', start_date: '2026-10-01', end_date: '2026-10-10', is_published: true },
+    ],
+    marks: [
+      { id: 'm1', examination_id: 'ex-1', student_id: 'stu-1', subject_id: 'sub-1', marks_obtained: 80, max_marks: 100, remarks: '' },
+      { id: 'm2', examination_id: 'ex-2', student_id: 'stu-1', subject_id: 'sub-1', marks_obtained: 55, max_marks: 100, remarks: '' },
+    ],
+    homework: [
+      { id: 'h1', class_id: 'cls-10', section_id: 'sec-10a', subject_id: 'sub-1', teacher_id: 't1', title: 'HW 1', instructions: '', due_date: '2026-12-10', attachment_url: '', attachment_name: '', created_at: '2026-12-01' },
+      { id: 'h2', class_id: 'cls-10', section_id: 'sec-10a', subject_id: 'sub-1', teacher_id: 't1', title: 'HW 2', instructions: '', due_date: '2026-12-12', attachment_url: '', attachment_name: '', created_at: '2026-12-02' },
+    ],
+    homeworkSubmissions: [],
+  } as unknown as Parameters<typeof computeEarlyWarningAlerts>[0];
+
+  const ew = computeEarlyWarningAlerts(mockSnapshot, '2026-12-27');
+  assert.equal(ew.length, 1);
+  assert.equal(ew[0].riskLevel, 'High');
+  assert.equal(ew[0].scoreDropPct, 25);
+  assert.equal(ew[0].missingHomeworkCount, 2);
+});
+
