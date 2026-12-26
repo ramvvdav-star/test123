@@ -1,0 +1,6 @@
+{
+  "name": "Royal International School ERP",
+  "description": "Hardened multi-role enterprise school management ERP for Royal International School with unified RBAC, transactional account provisioning, immutable fee accounting, atomic RFID attendance processing, and nine dedicated portals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
