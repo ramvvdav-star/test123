@@ -29,6 +29,7 @@ import { DocumentManagementModule } from '../../components/erp/DocumentManagemen
 import { ExaminationManagementModule } from '../../components/erp/ExaminationManagementModule';
 import { InventoryManagementModule } from '../../components/erp/InventoryManagementModule';
 import { NotificationManagerModule } from '../../components/erp/NotificationManagerModule';
+import { PtmAndComplaintsModule } from '../../components/erp/PtmAndComplaintsModule';
 import { RfidManagementModule } from '../../components/erp/RfidManagementModule';
 import { SchoolCalendarModule } from '../../components/erp/SchoolCalendarModule';
 import { SchoolManagementModule } from '../../components/erp/SchoolManagementModule';
@@ -59,6 +60,7 @@ type PrincipalTab =
   | 'inventory'
   | 'documents'
   | 'calendar'
+  | 'ptm_complaints'
   | 'notifications'
   | 'rfid'
   | 'audit';
@@ -145,6 +147,7 @@ export const PrincipalPortalPage: React.FC = () => {
     { id: 'inventory', label: 'Inventory & Assets', icon: Boxes },
     { id: 'documents', label: 'Document Vault', icon: FolderLock },
     { id: 'calendar', label: 'School Calendar', icon: CalendarDays },
+    { id: 'ptm_complaints', label: 'PTM & Complaints', icon: MessageSquareText },
     { id: 'notifications', label: 'Alerts & Broadcasts', icon: BellRing },
     { id: 'rfid', label: 'RFID Gate Monitor', icon: Radio },
     { id: 'audit', label: 'Accounting Audit Logs', icon: History },
@@ -645,6 +648,9 @@ export const PrincipalPortalPage: React.FC = () => {
       {activeTab === 'inventory' && <InventoryManagementModule />}
       {activeTab === 'documents' && <DocumentManagementModule role="principal" canVerify />}
       {activeTab === 'calendar' && <SchoolCalendarModule role="principal" canEdit />}
+      {activeTab === 'ptm_complaints' && (
+        <PtmAndComplaintsModule mode="admin" defaultSubTab="complaints" notify={notify} />
+      )}
       {activeTab === 'notifications' && <NotificationManagerModule />}
 
       {activeTab === 'rfid' && <RfidManagementModule readOnly />}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Banknote,
   BarChart3,
+  BookOpenCheck,
   CalendarDays,
   CheckSquare,
   History,
@@ -42,6 +43,7 @@ const ACCOUNTING_SUB_TABS: readonly AccountingSubTab[] = [
   'adjustments',
   'reconciliation',
   'refunds',
+  'cashbook',
   'reports',
   'audit',
 ];
@@ -90,6 +92,7 @@ export const AccountantPortalPage: React.FC = () => {
     },
     { id: 'reconciliation', label: 'Bank Reconciliation', icon: Scale },
     { id: 'refunds', label: 'Refunds & Year Carry-Forward', icon: RotateCcw },
+    { id: 'cashbook', label: 'Cashbook & Day-End', icon: BookOpenCheck },
     { id: 'expenses', label: 'Expenses & Budgets', icon: ReceiptIndianRupee },
     { id: 'payroll', label: 'Staff Payroll', icon: Wallet },
     { id: 'analytics', label: 'Financial & P&L Analytics', icon: TrendingUp },

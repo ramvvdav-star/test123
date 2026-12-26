@@ -344,3 +344,213 @@ export function canRoleMutateAccounting(role: UserRole): boolean {
 export function canRoleConfigureStructuresOrApproveSpecial(role: UserRole): boolean {
   return role === 'super_admin' || role === 'admin' || role === 'accountant';
 }
+
+export interface CashbookEntry {
+  id: string;
+  date: string;
+  voucher_no: string;
+  entry_type: 'Inflow' | 'Outflow';
+  category: string;
+  description: string;
+  payment_method: 'Cash' | 'UPI' | 'Cheque' | 'Bank Transfer' | 'Online Gateway' | 'Other';
+  reference_no: string;
+  inflow: number;
+  outflow: number;
+  running_balance: number;
+  source_status: string;
+}
+
+export interface CashbookClosingRecord {
+  id: string;
+  closing_date: string;
+  opening_balance: number;
+  total_inflow: number;
+  total_outflow: number;
+  closing_balance: number;
+  physical_cash_counted: number;
+  cash_variance: number;
+  closed_by_id: string;
+  closed_by_name: string;
+  closed_by_role: UserRole;
+  notes: string;
+  status: 'Closed' | 'Locked';
+  closed_at: string;
+}
+
+export function sanitizeSpreadsheetFormula(value: string | number): string {
+  const str = String(value ?? '');
+  if (!str) return '';
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+function normalizeCashbookMethod(raw: string): CashbookEntry['payment_method'] {
+  const lower = (raw || '').toLowerCase();
+  if (lower === 'cash' || lower.includes('cash office')) return 'Cash';
+  if (lower.includes('upi')) return 'UPI';
+  if (lower.includes('cheque')) return 'Cheque';
+  if (lower.includes('bank') || lower.includes('neft') || lower.includes('rtgs')) return 'Bank Transfer';
+  if (lower.includes('online') || lower.includes('gateway') || lower.includes('razorpay')) {
+    return 'Online Gateway';
+  }
+  return 'Other';
+}
+
+export function computeCashbookLedger(params: {
+  receipts: FeeReceipt[];
+  expenses: Array<{
+    id: string;
+    expense_number: string;
+    category: string;
+    title: string;
+    vendor_name: string;
+    amount: number;
+    expense_date: string;
+    payment_method: string;
+    reference_number: string;
+    approval_status: string;
+  }>;
+  refunds: RefundRequest[];
+  studentNameById?: Map<string, string>;
+  sessionId?: string;
+  dateFrom: string;
+  dateTo: string;
+  paymentMethod?: 'all' | CashbookEntry['payment_method'];
+  openingBalanceOverride?: number;
+}): {
+  openingBalance: number;
+  totalInflow: number;
+  totalOutflow: number;
+  closingBalance: number;
+  byMethod: Record<CashbookEntry['payment_method'], { inflow: number; outflow: number; net: number }>;
+  entries: CashbookEntry[];
+} {
+  const {
+    receipts,
+    expenses,
+    refunds,
+    studentNameById,
+    sessionId,
+    dateFrom,
+    dateTo,
+    paymentMethod = 'all',
+    openingBalanceOverride,
+  } = params;
+
+  const allRaw: Array<Omit<CashbookEntry, 'running_balance'>> = [];
+
+  for (const r of receipts) {
+    if (r.status !== 'Issued') continue;
+    if (sessionId && sessionId !== 'all' && r.academic_session_id !== sessionId) continue;
+    const method = normalizeCashbookMethod(r.payment_method);
+    const stuName =
+      studentNameById?.get(r.student_id) || r.student_name_snapshot || r.student_id;
+    allRaw.push({
+      id: `rcp-${r.id}`,
+      date: r.payment_date.slice(0, 10),
+      voucher_no: r.receipt_number,
+      entry_type: 'Inflow',
+      category: 'Fee Collection',
+      description: `${stuName} (${r.payment_source})`,
+      payment_method: method,
+      reference_no: r.transaction_ref || '—',
+      inflow: roundCurrency(r.total_paid),
+      outflow: 0,
+      source_status: r.status,
+    });
+  }
+
+  for (const ex of expenses) {
+    if (ex.approval_status !== 'Approved' && ex.approval_status !== 'Paid') continue;
+    const method = normalizeCashbookMethod(ex.payment_method);
+    allRaw.push({
+      id: `exp-${ex.id}`,
+      date: ex.expense_date.slice(0, 10),
+      voucher_no: ex.expense_number,
+      entry_type: 'Outflow',
+      category: `Expense · ${ex.category}`,
+      description: `${ex.title}${ex.vendor_name ? ` — ${ex.vendor_name}` : ''}`,
+      payment_method: method,
+      reference_no: ex.reference_number || '—',
+      inflow: 0,
+      outflow: roundCurrency(ex.amount),
+      source_status: ex.approval_status,
+    });
+  }
+
+  for (const rf of refunds) {
+    if (rf.status !== 'Approved' && rf.status !== 'Processed') continue;
+    if (sessionId && sessionId !== 'all' && rf.academic_session_id !== sessionId) continue;
+    const method = normalizeCashbookMethod(rf.refund_method);
+    const stuName = studentNameById?.get(rf.student_id) || rf.student_id;
+    allRaw.push({
+      id: `ref-${rf.id}`,
+      date: (rf.refund_date || rf.created_at).slice(0, 10),
+      voucher_no: rf.reference_number || rf.id.slice(0, 10).toUpperCase(),
+      entry_type: 'Outflow',
+      category: 'Fee Refund',
+      description: `${stuName} — ${rf.reason}`,
+      payment_method: method,
+      reference_no: rf.reference_number || '—',
+      inflow: 0,
+      outflow: roundCurrency(rf.amount),
+      source_status: rf.status,
+    });
+  }
+
+  const methodScoped =
+    paymentMethod === 'all'
+      ? allRaw
+      : allRaw.filter((e) => e.payment_method === paymentMethod);
+
+  const priorNet = roundCurrency(
+    methodScoped
+      .filter((e) => e.date < dateFrom)
+      .reduce((acc, e) => acc + e.inflow - e.outflow, 0)
+  );
+
+  const openingBalance =
+    typeof openingBalanceOverride === 'number' && Number.isFinite(openingBalanceOverride)
+      ? roundCurrency(openingBalanceOverride)
+      : priorNet;
+
+  const periodRows = methodScoped
+    .filter((e) => e.date >= dateFrom && e.date <= dateTo)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.voucher_no.localeCompare(b.voucher_no));
+
+  const byMethod: Record<CashbookEntry['payment_method'], { inflow: number; outflow: number; net: number }> = {
+    Cash: { inflow: 0, outflow: 0, net: 0 },
+    UPI: { inflow: 0, outflow: 0, net: 0 },
+    Cheque: { inflow: 0, outflow: 0, net: 0 },
+    'Bank Transfer': { inflow: 0, outflow: 0, net: 0 },
+    'Online Gateway': { inflow: 0, outflow: 0, net: 0 },
+    Other: { inflow: 0, outflow: 0, net: 0 },
+  };
+
+  let running = openingBalance;
+  let totalInflow = 0;
+  let totalOutflow = 0;
+
+  const entries: CashbookEntry[] = periodRows.map((row) => {
+    running = roundCurrency(running + row.inflow - row.outflow);
+    totalInflow = roundCurrency(totalInflow + row.inflow);
+    totalOutflow = roundCurrency(totalOutflow + row.outflow);
+    const bucket = byMethod[row.payment_method];
+    bucket.inflow = roundCurrency(bucket.inflow + row.inflow);
+    bucket.outflow = roundCurrency(bucket.outflow + row.outflow);
+    bucket.net = roundCurrency(bucket.inflow - bucket.outflow);
+    return { ...row, running_balance: running };
+  });
+
+  return {
+    openingBalance,
+    totalInflow,
+    totalOutflow,
+    closingBalance: running,
+    byMethod,
+    entries,
+  };
+}
+

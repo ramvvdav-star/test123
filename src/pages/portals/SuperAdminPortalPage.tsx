@@ -40,6 +40,7 @@ import { InventoryManagementModule } from '../../components/erp/InventoryManagem
 import { LibraryManagementModule } from '../../components/erp/LibraryManagementModule';
 import { NotificationManagerModule } from '../../components/erp/NotificationManagerModule';
 import { PayrollManagementModule } from '../../components/erp/PayrollManagementModule';
+import { PtmAndComplaintsModule } from '../../components/erp/PtmAndComplaintsModule';
 import { RfidManagementModule } from '../../components/erp/RfidManagementModule';
 import { AuditLogViewerModule } from '../../components/erp/AuditLogViewerModule';
 import { SchoolCalendarModule } from '../../components/erp/SchoolCalendarModule';
@@ -79,6 +80,7 @@ type SuperAdminTab =
   | 'rfid'
   | 'transport'
   | 'certificates'
+  | 'ptm_complaints'
   | 'erp_workflows'
   | 'audit_logs'
   | 'ops_health'
@@ -222,6 +224,7 @@ export const SuperAdminPortalPage: React.FC = () => {
     { id: 'rfid', label: 'RFID Gates & Devices', icon: Radio },
     { id: 'transport', label: 'Transport & Fleet', icon: Bus },
     { id: 'certificates', label: 'Certificates & TC', icon: FileBadge2 },
+    { id: 'ptm_complaints', label: 'PTM & Complaints', icon: BellRing },
     { id: 'erp_workflows', label: 'Hardened ERP Workflows', icon: Activity },
     { id: 'audit_logs', label: 'Security & Audit Logs', icon: History },
     { id: 'ops_health', label: 'System Health & Ops', icon: RotateCcw },
@@ -474,6 +477,9 @@ export const SuperAdminPortalPage: React.FC = () => {
       {activeTab === 'rfid' && <RfidManagementModule />}
       {activeTab === 'transport' && <TransportManagementModule />}
       {activeTab === 'certificates' && <CertificateDocumentModule canApprove />}
+      {activeTab === 'ptm_complaints' && (
+        <PtmAndComplaintsModule mode="admin" defaultSubTab="complaints" notify={notify} />
+      )}
       {activeTab === 'erp_workflows' && <ErpHardeningPanel />}
       {activeTab === 'audit_logs' && <AuditLogViewerModule actorRole={actorRole} />}
       {activeTab === 'ops_health' && <SystemOperationsMonitor />}

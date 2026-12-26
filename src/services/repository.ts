@@ -150,11 +150,12 @@ export function exportCsvReport(
   rows: Array<Array<string | number>>
 ): void {
   const escapeCell = (val: string | number) => {
-    const str = String(val ?? '');
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`;
+    const raw = String(val ?? '');
+    const safe = typeof val === 'number' ? raw : /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
+      return `"${safe.replace(/"/g, '""')}"`;
     }
-    return str;
+    return safe;
   };
   // Include UTF-8 BOM so Microsoft Excel preserves the Indian Rupee (₹) symbol cleanly
   const csv =
@@ -172,7 +173,9 @@ export function exportCsvReport(
 }
 
 function escapeHtmlCell(val: string | number): string {
-  return String(val ?? '')
+  const raw = String(val ?? '');
+  const safe = typeof val === 'number' ? raw : /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return safe
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -692,7 +695,7 @@ export const schoolRepository = {
         supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(limit),
         supabase.from('rfid_devices').select('*'),
         supabase.from('rfid_cards').select('*').order('issued_at', { ascending: false }).limit(limit),
-        supabase.from('rfid_events').select('*').order('event_timestamp', { ascending: false }).limit(200),
+        supabase.from('rfid_attendance_events').select('*').order('event_timestamp', { ascending: false }).limit(200),
         supabase.from('transport_vehicles').select('*'),
         supabase.from('transport_drivers').select('*'),
         supabase.from('transport_routes').select('*'),
@@ -713,7 +716,7 @@ export const schoolRepository = {
       setIf('notifications', unwrapQuery('operations', 'notifications', notificationsRes, errors) as NotificationItem[] | undefined);
       setIf('rfidDevices', unwrapQuery('operations', 'rfid_devices', rfidDevicesRes, errors) as RfidDevice[] | undefined);
       setIf('rfidCards', unwrapQuery('operations', 'rfid_cards', rfidCardsRes, errors) as RfidCard[] | undefined);
-      setIf('rfidEvents', unwrapQuery('operations', 'rfid_events', rfidEventsRes, errors) as RfidAttendanceEvent[] | undefined);
+      setIf('rfidEvents', unwrapQuery('operations', 'rfid_attendance_events', rfidEventsRes, errors) as RfidAttendanceEvent[] | undefined);
       setIf('transportVehicles', unwrapQuery('operations', 'transport_vehicles', vehiclesRes, errors) as TransportVehicle[] | undefined);
       setIf('transportDrivers', unwrapQuery('operations', 'transport_drivers', driversRes, errors) as TransportDriver[] | undefined);
       setIf('transportRoutes', unwrapQuery('operations', 'transport_routes', routesRes, errors) as TransportRoute[] | undefined);

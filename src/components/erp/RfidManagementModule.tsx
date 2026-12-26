@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  CheckCircle2,
   Cpu,
   CreditCard,
   Download,
@@ -15,12 +16,18 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSchoolData } from '../../context/SchoolDataContext';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import {
+  evaluateRfidCorrectionDecision,
+  type RfidCorrectionRequest,
+} from '../../services/ptmComplaintsEngine';
 import { exportCsvReport } from '../../services/repository';
 import { defaultModularRfidAdapter } from '../../services/rfidEngine';
 import type { RfidDevice } from '../../types/school';
 import { PaginationBar } from './PaginationBar';
 import { StudentProfileLink } from './ProfileLink';
+
+const RFID_CORRECTIONS_KEY = 'ris_rfid_corrections_v1';
 
 export const RfidManagementModule: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
   const { user } = useAuth();
@@ -31,9 +38,10 @@ export const RfidManagementModule: React.FC<{ readOnly?: boolean }> = ({ readOnl
     replaceOrDeactivateStudentRfidCard,
     processRfidScan,
     syncOfflineRfidBatch,
+    saveAttendanceBatch,
   } = useSchoolData();
 
-  const [subTab, setSubTab] = useState<'simulator' | 'cards' | 'devices' | 'logs'>('simulator');
+  const [subTab, setSubTab] = useState<'simulator' | 'cards' | 'devices' | 'logs' | 'corrections'>('simulator');
   const [statusBanner, setStatusBanner] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Simulator controls
@@ -63,8 +71,46 @@ export const RfidManagementModule: React.FC<{ readOnly?: boolean }> = ({ readOnl
   const [eventSearch, setEventSearch] = useState('');
   const [eventPage, setEventPage] = useState(1);
 
+  // Manual RFID attendance correction requests (maker-checker)
+  const [corrections, setCorrections] = useState<RfidCorrectionRequest[]>(() => {
+    if (isSupabaseConfigured) return [];
+    try {
+      const raw = window.localStorage.getItem(RFID_CORRECTIONS_KEY);
+      return raw ? (JSON.parse(raw) as RfidCorrectionRequest[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [corrStudentId, setCorrStudentId] = useState(data.students[0]?.id || '');
+  const [corrDate, setCorrDate] = useState(new Date().toISOString().slice(0, 10));
+  const [corrStatus, setCorrStatus] = useState<'Present' | 'Late' | 'Absent'>('Present');
+  const [corrReason, setCorrReason] = useState('');
+  const [corrReviewNotes, setCorrReviewNotes] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let cancelled = false;
+    supabase
+      .from('rfid_correction_requests')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100)
+      .then(({ data: rows }) => {
+        if (!cancelled && Array.isArray(rows)) {
+          setCorrections(rows as RfidCorrectionRequest[]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const actorId = user?.id || 'admin-1';
+  const actorName = user?.fullName || user?.email || 'Administrator';
   const actorEmail = user?.email || 'admin@royalinternationalschooldelhi.in';
   const actorRole = user?.role || 'admin';
+  const canApproveCorrections =
+    actorRole === 'super_admin' || actorRole === 'admin' || actorRole === 'principal';
 
   const studentMap = useMemo(
     () => new Map(data.students.map((s) => [s.id, s])),
@@ -231,6 +277,135 @@ export const RfidManagementModule: React.FC<{ readOnly?: boolean }> = ({ readOnl
     setStatusBanner({ ok: true, text: `Registered RFID reader ${device.device_code}.` });
   };
 
+  const persistCorrections = (next: RfidCorrectionRequest[]) => {
+    setCorrections(next);
+    if (!isSupabaseConfigured) {
+      try {
+        window.localStorage.setItem(RFID_CORRECTIONS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore quota
+      }
+    }
+  };
+
+  const handleCreateCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const stu = studentMap.get(corrStudentId);
+    if (!stu || corrReason.trim().length < 5) {
+      setStatusBanner({
+        ok: false,
+        text: 'Select a valid student and provide a correction reason (min 5 characters).',
+      });
+      return;
+    }
+    const existingAtt = data.attendance.find(
+      (a) => a.student_id === stu.id && a.date === corrDate
+    );
+    const req: RfidCorrectionRequest = {
+      id: `rfidcorr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      student_id: stu.id,
+      class_id: stu.class_id,
+      section_id: stu.section_id,
+      attendance_date: corrDate,
+      requested_status: corrStatus,
+      current_status: existingAtt?.status || 'Unmarked',
+      reason: corrReason.trim(),
+      requested_by_id: actorId,
+      requested_by_name: actorName,
+      requested_by_role: actorRole,
+      status: 'Pending',
+      reviewed_by_id: null,
+      reviewed_by_name: '',
+      reviewed_by_role: '',
+      reviewer_notes: '',
+      reviewed_at: null,
+      created_at: new Date().toISOString(),
+    };
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('rfid_correction_requests').insert(req);
+      if (error) {
+        setStatusBanner({ ok: false, text: `Database error submitting correction: ${error.message}` });
+        return;
+      }
+    }
+    persistCorrections([req, ...corrections]);
+    setCorrReason('');
+    setStatusBanner({
+      ok: true,
+      text: `Correction request submitted for ${stu.full_name} (${corrDate} → ${corrStatus}). Awaiting checker approval.`,
+    });
+  };
+
+  const handleReviewCorrection = async (
+    req: RfidCorrectionRequest,
+    decision: 'Approved' | 'Rejected'
+  ) => {
+    const check = evaluateRfidCorrectionDecision({
+      request: req,
+      decision,
+      reviewerId: actorId,
+      reviewerRole: actorRole,
+    });
+    if (!check.allowed) {
+      setStatusBanner({ ok: false, text: check.error });
+      return;
+    }
+    const now = new Date().toISOString();
+    const notes = (corrReviewNotes[req.id] || '').trim() || `${decision} by ${actorName}.`;
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('rfid_correction_requests')
+        .update({
+          status: decision,
+          reviewed_by_id: actorId,
+          reviewed_by_name: actorName,
+          reviewed_by_role: actorRole,
+          reviewer_notes: notes,
+          reviewed_at: now,
+        })
+        .eq('id', req.id);
+      if (error) {
+        setStatusBanner({ ok: false, text: `Failed to review correction: ${error.message}` });
+        return;
+      }
+    }
+    if (decision === 'Approved') {
+      await saveAttendanceBatch([
+        {
+          id: `att-${req.student_id}-${req.attendance_date}`,
+          student_id: req.student_id,
+          class_id: req.class_id,
+          section_id: req.section_id,
+          date: req.attendance_date,
+          status: req.requested_status,
+          remarks: `RFID manual correction approved (${req.id}): ${req.reason}`,
+          marked_by_teacher_id: null,
+        },
+      ]);
+    }
+    persistCorrections(
+      corrections.map((c) =>
+        c.id === req.id
+          ? {
+              ...c,
+              status: decision,
+              reviewed_by_id: actorId,
+              reviewed_by_name: actorName,
+              reviewed_by_role: actorRole,
+              reviewer_notes: notes,
+              reviewed_at: now,
+            }
+          : c
+      )
+    );
+    setStatusBanner({
+      ok: true,
+      text: `Correction request ${decision.toLowerCase()} for ${
+        studentMap.get(req.student_id)?.full_name || req.student_id
+      }.`,
+    });
+  };
+
   return (
     <div className="space-y-6">
       <div className="rounded-lg border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950">
@@ -301,6 +476,11 @@ export const RfidManagementModule: React.FC<{ readOnly?: boolean }> = ({ readOnl
           { id: 'cards', label: `Card Registry (${data.rfidCards.length})`, icon: CreditCard },
           { id: 'devices', label: `Gate Readers (${data.rfidDevices.length})`, icon: Wifi },
           { id: 'logs', label: `Events & Device Logs (${data.rfidEvents.length})`, icon: Activity },
+          {
+            id: 'corrections',
+            label: `Correction Requests (${corrections.filter((c) => c.status === 'Pending').length} Pending)`,
+            icon: CheckCircle2,
+          },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
@@ -944,6 +1124,185 @@ export const RfidManagementModule: React.FC<{ readOnly?: boolean }> = ({ readOnl
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {subTab === 'corrections' && (
+        <div className="grid gap-6 lg:grid-cols-12 text-xs">
+          <form
+            onSubmit={handleCreateCorrection}
+            className="space-y-3 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4"
+          >
+            <h3 className="font-serif text-lg font-bold text-[#0F294A]">
+              Request Manual Correction
+            </h3>
+            <p className="text-slate-600">
+              Submit a correction for a missed tap or reader outage. Maker-checker policy blocks
+              self-approval — a separate Principal, Admin, or Super Admin must review.
+            </p>
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Student</label>
+              <select
+                value={corrStudentId}
+                onChange={(e) => setCorrStudentId(e.target.value)}
+                required
+                className="w-full rounded-md border border-slate-300 px-3 py-2 bg-white"
+              >
+                {data.students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.admission_number} — {s.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">Date</label>
+                <input
+                  type="date"
+                  value={corrDate}
+                  onChange={(e) => setCorrDate(e.target.value)}
+                  required
+                  className="w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">Corrected Status</label>
+                <select
+                  value={corrStatus}
+                  onChange={(e) =>
+                    setCorrStatus(e.target.value as 'Present' | 'Late' | 'Absent')
+                  }
+                  className="w-full rounded-md border border-slate-300 px-2.5 py-2 bg-white"
+                >
+                  <option value="Present">Present</option>
+                  <option value="Late">Late</option>
+                  <option value="Absent">Absent</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Reason / Proof</label>
+              <textarea
+                rows={3}
+                required
+                value={corrReason}
+                onChange={(e) => setCorrReason(e.target.value)}
+                placeholder="e.g., Card forgotten at home; verified manually at Main Gate register..."
+                className="w-full rounded-md border border-slate-300 px-3 py-2"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full rounded-md bg-[#0F294A] px-4 py-2 font-semibold text-white hover:bg-[#173b69] cursor-pointer"
+            >
+              Submit Correction Request
+            </button>
+          </form>
+
+          <div className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-8 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-serif text-lg font-bold text-[#0F294A]">
+                Attendance Correction Queue ({corrections.length})
+              </h3>
+              {!isSupabaseConfigured && (
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                  DEMO LOCAL STORAGE
+                </span>
+              )}
+            </div>
+            {corrections.length === 0 ? (
+              <p className="rounded-md bg-slate-50 p-4 text-slate-600">
+                No manual RFID attendance correction requests submitted yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {corrections.map((req) => {
+                  const stu = studentMap.get(req.student_id);
+                  const isSelf = req.requested_by_id === actorId;
+                  return (
+                    <div
+                      key={req.id}
+                      className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-[#0F294A]">
+                            <StudentProfileLink
+                              studentId={req.student_id}
+                              label={stu?.full_name || req.student_id}
+                            />{' '}
+                            <span className="font-mono text-slate-500">
+                              ({req.attendance_date}: {req.current_status} → {req.requested_status})
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            Requested by <strong>{req.requested_by_name}</strong> ({req.requested_by_role})
+                          </p>
+                        </div>
+                        <span
+                          className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded ${
+                            req.status === 'Approved'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : req.status === 'Rejected'
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {req.status.toUpperCase()}
+                        </span>
+                      </div>
+                      <p className="text-slate-700">{req.reason}</p>
+                      {req.status === 'Pending' && canApproveCorrections ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <input
+                            type="text"
+                            placeholder="Checker review remarks..."
+                            value={corrReviewNotes[req.id] || ''}
+                            onChange={(e) =>
+                              setCorrReviewNotes((prev) => ({
+                                ...prev,
+                                [req.id]: e.target.value,
+                              }))
+                            }
+                            className="flex-1 min-w-[180px] rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                          />
+                          <button
+                            type="button"
+                            disabled={isSelf}
+                            title={isSelf ? 'Maker-checker blocks self-approval' : ''}
+                            onClick={() => void handleReviewCorrection(req, 'Approved')}
+                            className="rounded bg-emerald-700 px-3 py-1.5 font-semibold text-white disabled:opacity-40 cursor-pointer"
+                          >
+                            Approve &amp; Apply
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSelf}
+                            onClick={() => void handleReviewCorrection(req, 'Rejected')}
+                            className="rounded bg-rose-700 px-3 py-1.5 font-semibold text-white disabled:opacity-40 cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                          {isSelf && (
+                            <span className="text-[11px] font-semibold text-amber-800">
+                              Awaiting second approver (maker ≠ checker)
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        req.reviewer_notes && (
+                          <p className="text-[11px] text-slate-600">
+                            <strong>Checker Note ({req.reviewed_by_name}):</strong> {req.reviewer_notes}
+                          </p>
+                        )
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

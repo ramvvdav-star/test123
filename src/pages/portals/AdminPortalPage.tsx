@@ -42,6 +42,7 @@ import { HrManagementModule } from '../../components/erp/HrManagementModule';
 import { InventoryManagementModule } from '../../components/erp/InventoryManagementModule';
 import { LibraryManagementModule } from '../../components/erp/LibraryManagementModule';
 import { NotificationManagerModule } from '../../components/erp/NotificationManagerModule';
+import { PtmAndComplaintsModule } from '../../components/erp/PtmAndComplaintsModule';
 import { RfidManagementModule } from '../../components/erp/RfidManagementModule';
 import { AuditLogViewerModule } from '../../components/erp/AuditLogViewerModule';
 import { SchoolCalendarModule } from '../../components/erp/SchoolCalendarModule';
@@ -90,6 +91,7 @@ type AdminTab =
   | 'cms'
   | 'communication'
   | 'enquiries'
+  | 'ptm_complaints'
   | 'audit_logs'
   | 'backup_storage'
   | 'settings';
@@ -192,6 +194,7 @@ export const AdminPortalPage: React.FC = () => {
     { id: 'cms', label: 'Website CMS', icon: Globe },
     { id: 'communication', label: 'Communication Centre', icon: Megaphone },
     { id: 'enquiries', label: 'Enquiries', icon: Inbox, badge: newEnquiryCount },
+    { id: 'ptm_complaints', label: 'PTM & Complaints', icon: Megaphone },
     { id: 'audit_logs', label: 'Security & Audit Logs', icon: History },
     { id: 'backup_storage', label: 'Backup, Restore & Storage', icon: Database },
     { id: 'settings', label: 'System & Boundaries', icon: Settings },
@@ -316,6 +319,9 @@ export const AdminPortalPage: React.FC = () => {
         />
       )}
 
+      {activeTab === 'ptm_complaints' && (
+        <PtmAndComplaintsModule mode="admin" defaultSubTab="complaints" notify={notify} />
+      )}
       {activeTab === 'audit_logs' && <AuditLogViewerModule actorRole={actorRole} />}
       {activeTab === 'backup_storage' && <BackupRestoreCleanupModule />}
 

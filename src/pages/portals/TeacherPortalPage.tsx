@@ -20,6 +20,7 @@ import {
 import { DocumentManagementModule } from '../../components/erp/DocumentManagementModule';
 import { ExaminationManagementModule } from '../../components/erp/ExaminationManagementModule';
 import { LibraryManagementModule } from '../../components/erp/LibraryManagementModule';
+import { PtmAndComplaintsModule } from '../../components/erp/PtmAndComplaintsModule';
 import { SchoolCalendarModule } from '../../components/erp/SchoolCalendarModule';
 import { SchoolManagementModule } from '../../components/erp/SchoolManagementModule';
 import { StudentProfileModal } from '../../components/erp/StudentProfileModal';
@@ -53,6 +54,7 @@ type TeacherTab =
   | 'library'
   | 'documents'
   | 'calendar'
+  | 'ptm'
   | 'leaves'
   | 'messages';
 
@@ -197,6 +199,7 @@ export const TeacherPortalPage: React.FC = () => {
     { id: 'library', label: 'Library & Borrowings', icon: Library },
     { id: 'documents', label: 'My Documents', icon: FolderLock },
     { id: 'calendar', label: 'School Calendar', icon: CalendarDays },
+    { id: 'ptm', label: 'PTM Bookings', icon: CalendarCheck },
     { id: 'leaves', label: 'My Leave Requests', icon: Clock },
     { id: 'messages', label: 'Messages & Notices', icon: MessageSquare },
   ];
@@ -1023,6 +1026,15 @@ export const TeacherPortalPage: React.FC = () => {
       )}
 
       {activeTab === 'calendar' && <SchoolCalendarModule role="teacher" canEdit={false} />}
+
+      {activeTab === 'ptm' && (
+        <PtmAndComplaintsModule
+          mode="teacher"
+          teacherId={teacher?.id}
+          teacherSectionIds={mySectionIds}
+          notify={notify}
+        />
+      )}
 
       {activeTab === 'leaves' && (
         <div className="grid gap-6 lg:grid-cols-12 text-xs">

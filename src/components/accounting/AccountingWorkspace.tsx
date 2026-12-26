@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Banknote,
   BarChart3,
+  BookOpenCheck,
   CheckSquare,
   FileSpreadsheet,
   History,
@@ -18,6 +19,7 @@ import { canRoleMutateAccounting } from '../../services/accountingEngine';
 import type { FeeReceipt } from '../../types/school';
 import { AccountantDashboardTab } from './AccountantDashboardTab';
 import { AccountingAuditTab } from './AccountingAuditTab';
+import { CashbookTab } from './CashbookTab';
 import { FeeComponentsStructuresTab } from './FeeComponentsStructuresTab';
 import { FinancialAdjustmentsTab } from './FinancialAdjustmentsTab';
 import { FinancialReportsTab } from './FinancialReportsTab';
@@ -35,6 +37,7 @@ export type AccountingSubTab =
   | 'adjustments'
   | 'reconciliation'
   | 'refunds'
+  | 'cashbook'
   | 'reports'
   | 'audit';
 
@@ -80,6 +83,7 @@ export const AccountingWorkspace: React.FC<{
     { id: 'adjustments', label: 'Adjustments (Maker-Checker)', icon: ShieldCheck, badge: pendingAdjCount },
     { id: 'reconciliation', label: 'Reconciliation', icon: Scale },
     { id: 'refunds', label: 'Refunds & Year Carry-Forward', icon: RotateCcw },
+    { id: 'cashbook', label: 'Cashbook & Day-End', icon: BookOpenCheck },
     { id: 'reports', label: 'Financial Reports', icon: BarChart3 },
     { id: 'audit', label: 'Audit Logs', icon: History },
   ];
@@ -198,6 +202,14 @@ export const AccountingWorkspace: React.FC<{
 
       {subTab === 'refunds' && (
         <RefundsCarryForwardTab
+          selectedSessionId={selectedSessionId}
+          canMutate={canMutate}
+          notify={notify}
+        />
+      )}
+
+      {subTab === 'cashbook' && (
+        <CashbookTab
           selectedSessionId={selectedSessionId}
           canMutate={canMutate}
           notify={notify}

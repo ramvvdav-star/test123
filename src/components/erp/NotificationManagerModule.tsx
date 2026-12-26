@@ -207,9 +207,13 @@ export const NotificationManagerModule: React.FC = () => {
                   }`}
                 >
                   {ch}
+                  {ch !== 'Portal' && !isSupabaseMode ? ' (Simulated)' : ''}
                 </button>
               );
             })}
+            <span className="px-2.5 py-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50 text-[11px] font-mono text-amber-900">
+              SMS (awaiting_config)
+            </span>
           </div>
 
           <div className="grid grid-cols-1 gap-3">
@@ -273,22 +277,33 @@ export const NotificationManagerModule: React.FC = () => {
             <span>Channel Delivery &amp; Gateway Logs</span>
           </h3>
           <div className="max-h-96 overflow-y-auto divide-y divide-[#0F294A]/10">
-            {data.notificationDeliveryLogs.slice(0, 20).map((log) => (
-              <div key={log.id} className="py-3 text-xs space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#0F294A]">
-                    {log.channel} · {log.recipient_count} recipient(s)
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-[#F7F6F1] font-mono text-[10px] text-[#0F294A]">
-                    {log.delivery_status}
-                  </span>
+            {data.notificationDeliveryLogs.slice(0, 20).map((log) => {
+              const st = String(log.delivery_status || '').toLowerCase();
+              const badgeTone =
+                st === 'delivered' || st === 'sent' || st === 'successful'
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : st.includes('awaiting') || st.includes('queued') || st.includes('simulated')
+                  ? 'bg-amber-50 text-amber-900 border border-amber-200'
+                  : st.includes('fail') || st.includes('retry')
+                  ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                  : 'bg-[#F7F6F1] text-[#0F294A] border border-[#0F294A]/15';
+              return (
+                <div key={log.id} className="py-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#0F294A]">
+                      {log.channel} · {log.recipient_count} recipient(s)
+                    </span>
+                    <span className={`px-2 py-0.5 rounded font-mono text-[10px] ${badgeTone}`}>
+                      {log.delivery_status}
+                    </span>
+                  </div>
+                  <p className="text-[#525B66]">{log.provider_note}</p>
+                  <p className="text-[10px] font-mono text-[#525B66]">
+                    {log.created_at.slice(0, 19).replace('T', ' ')}
+                  </p>
                 </div>
-                <p className="text-[#525B66]">{log.provider_note}</p>
-                <p className="text-[10px] font-mono text-[#525B66]">
-                  {log.created_at.slice(0, 19).replace('T', ' ')}
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

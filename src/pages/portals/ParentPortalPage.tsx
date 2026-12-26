@@ -23,12 +23,14 @@ import {
 } from 'lucide-react';
 import { DocumentManagementModule } from '../../components/erp/DocumentManagementModule';
 import { ExaminationManagementModule } from '../../components/erp/ExaminationManagementModule';
+import { PtmAndComplaintsModule } from '../../components/erp/PtmAndComplaintsModule';
 import { SchoolCalendarModule } from '../../components/erp/SchoolCalendarModule';
 import { SeoHead } from '../../components/SeoHead';
 import { ReceiptDocumentModal } from '../../components/accounting/ReceiptDocumentModal';
 import { useAuth } from '../../context/AuthContext';
 import { useSchoolData } from '../../context/SchoolDataContext';
 import { PortalLayout, type PortalNavItem } from '../../layouts/PortalLayout';
+import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   calculateStudentLedgerSummary,
   computeAssignmentStatus,
@@ -48,6 +50,7 @@ type ParentTab =
   | 'fees'
   | 'documents'
   | 'calendar'
+  | 'ptm_complaints'
   | 'messages';
 
 export const ParentPortalPage: React.FC = () => {
@@ -67,7 +70,8 @@ export const ParentPortalPage: React.FC = () => {
       .filter((sp) => sp.parent_id === parent?.id)
       .map((sp) => sp.student_id);
     const matched = data.students.filter((s) => ids.includes(s.id));
-    return matched.length > 0 ? matched : data.students.slice(0, 2);
+    if (matched.length > 0) return matched;
+    return isSupabaseConfigured ? [] : data.students.slice(0, 2);
   }, [data.studentParents, data.students, parent?.id]);
 
   const [selectedChildId, setSelectedChildId] = useState<string>(linkedStudents[0]?.id || 'stu-1');
@@ -367,6 +371,7 @@ export const ParentPortalPage: React.FC = () => {
     },
     { id: 'documents', label: 'Child Documents', icon: FolderLock },
     { id: 'calendar', label: 'School Calendar', icon: CalendarDays },
+    { id: 'ptm_complaints', label: 'PTM & Complaints', icon: Users },
     { id: 'messages', label: 'Messages & Support', icon: MessageSquare },
   ];
 
@@ -1427,6 +1432,16 @@ export const ParentPortalPage: React.FC = () => {
       )}
 
       {activeTab === 'calendar' && <SchoolCalendarModule role="parent" canEdit={false} />}
+
+      {activeTab === 'ptm_complaints' && (
+        <PtmAndComplaintsModule
+          mode="parent"
+          parentId={parent?.id}
+          linkedStudentIds={linkedStudents.map((s) => s.id)}
+          selectedChildId={child?.id}
+          notify={notify}
+        />
+      )}
 
       {activeTab === 'messages' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">

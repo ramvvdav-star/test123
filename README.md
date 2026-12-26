@@ -38,12 +38,13 @@ When `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are omitted, the applicati
    7. `supabase/migrations/20261225_hierarchical_rbac_immutable_ledger.sql` — Append-only `payment_transactions` ledger, immutability triggers, maker-checker `financial_adjustments`, `account_audit_logs`
    8. `supabase/migrations/20261226_centralized_profiles_rls_and_history.sql` — Career history, remarks, strict payroll isolation
    9. `supabase/migrations/20261227_hardening_idempotency_and_rfid_pipeline.sql` — Corrected `rfid_attendance_events` indexes, `notification_deliveries`, aligned status/payment-source CHECK constraints, active-account helper & RPC tightening
+   10. `supabase/migrations/20261228_master_upgrade_ptm_complaints_cashbook_rls.sql` — `ptm_bookings`, `parent_complaints`, immutable `cashbook_closings`, maker-checker `rfid_correction_requests`, active-account RLS helpers, and composite indexes
 3. Configure Storage buckets:
    - Public CMS buckets: `school-media`, `disclosure-docs`, `academic-materials`
    - Private buckets (short-lived signed URLs): `payment-screenshots`, `student-documents`
 4. Copy `Project URL` and `anon public key` from **Project Settings -> API** into `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 
-See **`docs/DEPLOYMENT_AND_AUDIT_REPORT.md`** for Edge Function deployment, server-side secrets, unified **180-second (3-minute)** RFID cooldown policy, and the honest readiness checklist. Run automated checks anytime with `npm test && npm run lint && npm run build`.
+See **`docs/MASTER_UPGRADE_AUDIT_REPORT.md`** and **`docs/DEPLOYMENT_AND_AUDIT_REPORT.md`** for repository comparison, Edge Function deployment, server-side secrets, unified **180-second (3-minute)** RFID cooldown policy, and the honest readiness checklist. Run automated checks anytime with `npm test && npm run lint && npm run build`.
 
 Never expose the Supabase `service_role` key in client-side code or `VITE_*` variables.
 
