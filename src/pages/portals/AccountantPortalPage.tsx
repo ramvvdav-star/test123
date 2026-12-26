@@ -37,6 +37,7 @@ type AccountantPortalTab =
 
 const ACCOUNTING_SUB_TABS: readonly AccountingSubTab[] = [
   'dashboard',
+  'collect',
   'verification',
   'components',
   'offline',
@@ -71,6 +72,7 @@ export const AccountantPortalPage: React.FC = () => {
 
   const navItems: PortalNavItem[] = [
     { id: 'dashboard', label: 'Accounting Dashboard', icon: LayoutDashboard },
+    { id: 'collect', label: 'Collect Fees Counter', icon: Wallet },
     {
       id: 'verification',
       label: 'UPI QR & Verification',

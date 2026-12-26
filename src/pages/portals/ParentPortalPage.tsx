@@ -61,9 +61,10 @@ export const ParentPortalPage: React.FC = () => {
   const [activeReceipt, setActiveReceipt] = useState<FeeReceipt | null>(null);
   const [enquiryText, setEnquiryText] = useState({ subject: '', body: '' });
 
+  const [lang, setLang] = useState<'en' | 'hi'>('en');
   const parent =
     data.parents.find((p) => p.id === user?.linkedEntityId || p.user_id === user?.id) ||
-    data.parents[0];
+    (isSupabaseConfigured ? undefined : data.parents[0]);
 
   const linkedStudents = useMemo(() => {
     const ids = data.studentParents
@@ -88,8 +89,20 @@ export const ParentPortalPage: React.FC = () => {
   const attendancePct =
     childAttendance.length > 0 ? Math.round((presentDays / childAttendance.length) * 100) : 100;
 
-  const childHomework = data.homework.filter((h) => h.class_id === child?.class_id);
-  const childMaterials = data.studyMaterials.filter((m) => m.class_id === child?.class_id);
+  const childHomework = child
+    ? data.homework.filter(
+        (h) =>
+          h.class_id === child.class_id &&
+          (!h.section_id || h.section_id === child.section_id)
+      )
+    : [];
+  const childMaterials = child
+    ? data.studyMaterials.filter(
+        (m) =>
+          m.class_id === child.class_id &&
+          (!m.section_id || m.section_id === child.section_id)
+      )
+    : [];
   const childRfidEvents = data.rfidEvents.filter((e) => e.student_id === child?.id);
   const childTransport = data.studentTransport.find((st) => st.student_id === child?.id && st.is_active);
   const childRoute = childTransport
@@ -358,25 +371,74 @@ export const ParentPortalPage: React.FC = () => {
     }
   };
 
+  const labels =
+    lang === 'hi'
+      ? {
+          overview: 'बच्चे का सारांश',
+          attendance: 'उपस्थिति रिकॉर्ड',
+          academics: 'होमवर्क व सामग्री',
+          results: 'परीक्षा व रिपोर्ट कार्ड',
+          fees: 'शुल्क, UPI व रसीदें',
+          documents: 'दस्तावेज़',
+          calendar: 'स्कूल कैलेंडर',
+          ptm_complaints: 'पीटीएम व शिकायतें',
+          messages: 'संदेश व सहायता',
+          portalTitle: 'अभिभावक पोर्टल',
+          subtitle: `स्वागत है, ${parent?.full_name || 'अभिभावक'} · परिवार दृश्य`,
+        }
+      : {
+          overview: 'Child Overview',
+          attendance: 'Attendance Record',
+          academics: 'Homework & Materials',
+          results: 'Exams & Report Card',
+          fees: 'Fees, UPI & Receipts',
+          documents: 'Child Documents',
+          calendar: 'School Calendar',
+          ptm_complaints: 'PTM & Complaints',
+          messages: 'Messages & Support',
+          portalTitle: 'Parent Portal',
+          subtitle: `Welcome, ${parent?.full_name || 'Parent'} · Multi-Child Family View`,
+        };
+
   const navItems: PortalNavItem[] = [
-    { id: 'overview', label: 'Child Overview', icon: LayoutDashboard },
-    { id: 'attendance', label: 'Attendance Record', icon: CalendarCheck },
-    { id: 'academics', label: 'Homework & Materials', icon: BookOpen },
-    { id: 'results', label: 'Exams & Report Card', icon: Award },
+    { id: 'overview', label: labels.overview, icon: LayoutDashboard },
+    { id: 'attendance', label: labels.attendance, icon: CalendarCheck },
+    { id: 'academics', label: labels.academics, icon: BookOpen },
+    { id: 'results', label: labels.results, icon: Award },
     {
       id: 'fees',
-      label: 'Fees, UPI & Receipts',
+      label: labels.fees,
       icon: CreditCard,
       badge: pendingOrOverdueCount > 0 ? pendingOrOverdueCount : undefined,
     },
-    { id: 'documents', label: 'Child Documents', icon: FolderLock },
-    { id: 'calendar', label: 'School Calendar', icon: CalendarDays },
-    { id: 'ptm_complaints', label: 'PTM & Complaints', icon: Users },
-    { id: 'messages', label: 'Messages & Support', icon: MessageSquare },
+    { id: 'documents', label: labels.documents, icon: FolderLock },
+    { id: 'calendar', label: labels.calendar, icon: CalendarDays },
+    { id: 'ptm_complaints', label: labels.ptm_complaints, icon: Users },
+    { id: 'messages', label: labels.messages, icon: MessageSquare },
   ];
 
   const childSwitcher = (
     <div className="flex items-center gap-2">
+      <div className="inline-flex rounded-lg border border-[#0F294A]/20 overflow-hidden text-[11px] font-semibold">
+        <button
+          type="button"
+          onClick={() => setLang('en')}
+          className={`px-2 py-1 cursor-pointer ${
+            lang === 'en' ? 'bg-[#0F294A] text-white' : 'bg-[#F7F6F1] text-[#0F294A]'
+          }`}
+        >
+          EN
+        </button>
+        <button
+          type="button"
+          onClick={() => setLang('hi')}
+          className={`px-2 py-1 cursor-pointer ${
+            lang === 'hi' ? 'bg-[#0F294A] text-white' : 'bg-[#F7F6F1] text-[#0F294A]'
+          }`}
+        >
+          हि
+        </button>
+      </div>
       <Users className="w-4 h-4 text-[#B68F43] hidden sm:block" aria-hidden="true" />
       <select
         aria-label="Select child"
@@ -398,8 +460,8 @@ export const ParentPortalPage: React.FC = () => {
 
   return (
     <PortalLayout
-      portalTitle="Parent Portal"
-      portalSubtitle={`Welcome, ${parent?.full_name || 'Parent'} · Multi-Child Family View`}
+      portalTitle={labels.portalTitle}
+      portalSubtitle={labels.subtitle}
       navItems={navItems}
       activeTab={activeTab}
       onSelectTab={(id) => setActiveTab(id as ParentTab)}

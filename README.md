@@ -33,7 +33,7 @@ When `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are omitted, the applicati
    2. `supabase/migrations/20261213_accounting_fee_system.sql` — Component fees, UPI verification queue, FIFO receipts, reconciliation, duplicate TXN/UTR unique indexes
    3. `supabase/migrations/20261217_erp_rfid_hr_transport_certs.sql` — Admissions pipeline, HR, RFID gate & offline sync tables, Timetable constraints, Transport, Certificates, and composite indexes
    4. `supabase/migrations/20261218_advanced_erp_modules.sql` — 9-role RBAC (`librarian` + isolated `super_admin` owner governance), dynamic analytics views, exam locks, library catalog/circulation, substitute assignments, period attendance, inventory, expenses/budgets, payroll, document vault, calendar, and security audit logs
-   5. `supabase/migrations/20261219_production_hardening.sql` — Class/section RLS scoping, private `student-documents` bucket, RFID credentials/nonce replay tables, notification retry & monitoring tables (note: skip lines 644–645 if `rfid_events` does not exist; `20261227` indexes `rfid_attendance_events`)
+   5. `supabase/migrations/20261219_production_hardening.sql` — Class/section RLS scoping, private `student-documents` bucket, RFID credentials/nonce replay tables, notification retry & monitoring tables (runs cleanly end-to-end with zero manual line skipping)
    6. `supabase/migrations/20261221_erp_backup_storage_whatsapp.sql` — Backup archives, merge-restore audit logs, storage snapshots, timetable templates, Google Sheets sync queue
    7. `supabase/migrations/20261225_hierarchical_rbac_immutable_ledger.sql` — Append-only `payment_transactions` ledger, immutability triggers, maker-checker `financial_adjustments`, `account_audit_logs`
    8. `supabase/migrations/20261226_centralized_profiles_rls_and_history.sql` — Career history, remarks, strict payroll isolation
@@ -44,7 +44,7 @@ When `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are omitted, the applicati
    - Private buckets (short-lived signed URLs): `payment-screenshots`, `student-documents`
 4. Copy `Project URL` and `anon public key` from **Project Settings -> API** into `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 
-See **`docs/MASTER_UPGRADE_AUDIT_REPORT.md`** and **`docs/DEPLOYMENT_AND_AUDIT_REPORT.md`** for repository comparison, Edge Function deployment, server-side secrets, unified **180-second (3-minute)** RFID cooldown policy, and the honest readiness checklist. Run automated checks anytime with `npm test && npm run lint && npm run build`.
+See **`docs/MASTER_IMPLEMENTATION_CHECKLIST.md`**, **`docs/MASTER_UPGRADE_AUDIT_REPORT.md`**, and **`docs/DEPLOYMENT_AND_AUDIT_REPORT.md`** for feature completion status, Edge Function deployment, server-side secrets (`GOOGLE_SERVICE_ACCOUNT_JSON` RS256 JWT + formula-safe `RAW` Sheets sync), unified **180-second (3-minute)** RFID cooldown policy, and the honest readiness checklist. Run automated checks anytime with `npm test && npm run lint && npm run build`.
 
 Never expose the Supabase `service_role` key in client-side code or `VITE_*` variables.
 

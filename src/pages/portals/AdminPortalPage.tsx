@@ -48,8 +48,10 @@ import { AuditLogViewerModule } from '../../components/erp/AuditLogViewerModule'
 import { SchoolCalendarModule } from '../../components/erp/SchoolCalendarModule';
 import { SchoolManagementModule } from '../../components/erp/SchoolManagementModule';
 import { StudentProfileModal } from '../../components/erp/StudentProfileModal';
+import { TeacherAllocationMatrix } from '../../components/erp/TeacherAllocationMatrix';
 import { TimetableGeneratorModule } from '../../components/erp/TimetableGeneratorModule';
 import { TransportManagementModule } from '../../components/erp/TransportManagementModule';
+import { UnifiedAdmissionWizard } from '../../components/erp/UnifiedAdmissionWizard';
 import { UserManagementModule } from '../../components/erp/UserManagementModule';
 import { ConfirmModal } from '../../components/MotionPrimitives';
 import { SeoHead } from '../../components/SeoHead';
@@ -71,8 +73,10 @@ type AdminTab =
   | 'school_management'
   | 'user_management'
   | 'admissions'
+  | 'unified_admission'
   | 'students'
   | 'teachers'
+  | 'teacher_allocation'
   | 'parents'
   | 'academics'
   | 'timetable'
@@ -164,8 +168,10 @@ export const AdminPortalPage: React.FC = () => {
       icon: UserPlus,
       badge: pendingAdmissionsCount > 0 ? pendingAdmissionsCount : undefined,
     },
+    { id: 'unified_admission', label: 'Unified Admission Wizard', icon: UserPlus },
     { id: 'students', label: 'Students', icon: Users, badge: data.students.length },
     { id: 'teachers', label: 'Teachers', icon: GraduationCap, badge: data.teachers.length },
+    { id: 'teacher_allocation', label: 'Teacher Allocation Matrix', icon: BookOpen },
     { id: 'parents', label: 'Parents', icon: UserCheck, badge: data.parents.length },
     { id: 'academics', label: 'Classes & Manual Grid', icon: BookOpen },
     { id: 'timetable', label: 'Timetable & Substitutes', icon: CalendarClock },
@@ -283,6 +289,8 @@ export const AdminPortalPage: React.FC = () => {
       )}
 
       {activeTab === 'admissions' && <AdmissionManagementModule />}
+      {activeTab === 'unified_admission' && <UnifiedAdmissionWizard notify={notify} />}
+      {activeTab === 'teacher_allocation' && <TeacherAllocationMatrix notify={notify} />}
 
       {(activeTab === 'students' ||
         activeTab === 'teachers' ||

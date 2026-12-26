@@ -32,6 +32,93 @@ function getCorsHeaders(req: Request): Record<string, string> {
   return headers;
 }
 
+interface ServiceAccountCredentials {
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+}
+
+function base64UrlEncode(input: Uint8Array | string): string {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const clean = pem
+    .replace(/\\n/g, '\n')
+    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+    .replace(/-----END PRIVATE KEY-----/g, '')
+    .replace(/\s+/g, '');
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+function sanitizeSheetCell(value: unknown): string | number | boolean {
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  const text = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) return `'${text}`;
+  return text;
+}
+
+async function mintServiceAccountAccessToken(saJsonRaw: string): Promise<string> {
+  const parsed = JSON.parse(saJsonRaw) as ServiceAccountCredentials;
+  if (!parsed.client_email || !parsed.private_key) {
+    throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON is missing client_email or private_key.');
+  }
+  const tokenUri = parsed.token_uri || 'https://oauth2.googleapis.com/token';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const headerB64 = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claimB64 = base64UrlEncode(
+    JSON.stringify({
+      iss: parsed.client_email,
+      scope: 'https://www.googleapis.com/auth/spreadsheets',
+      aud: tokenUri,
+      iat: nowSec,
+      exp: nowSec + 3600,
+    })
+  );
+  const signingInput = `${headerB64}.${claimB64}`;
+  const cryptoKey = await crypto.subtle.importKey(
+    'pkcs8',
+    pemToArrayBuffer(parsed.private_key),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    cryptoKey,
+    new TextEncoder().encode(signingInput)
+  );
+  const assertion = `${signingInput}.${base64UrlEncode(new Uint8Array(signature))}`;
+
+  const tokenRes = await fetch(tokenUri, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+  if (!tokenRes.ok) {
+    const errText = await tokenRes.text();
+    throw new Error(`Google OAuth2 token exchange failed (${tokenRes.status}): ${errText.slice(0, 200)}`);
+  }
+  const tokenJson = (await tokenRes.json()) as { access_token?: string };
+  if (!tokenJson.access_token) {
+    throw new Error('Google OAuth2 response did not include access_token.');
+  }
+  return tokenJson.access_token;
+}
+
 Deno.serve(async (req: Request) => {
   const corsHeaders = getCorsHeaders(req);
   const jsonResponse = (body: Record<string, unknown>, status = 200) =>
@@ -105,16 +192,17 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Invalid Google Sheets range format.' }, 400);
   }
 
-  // 3. Check required server-side Google Sheets credentials
+  // 3. Check required server-side Google Sheets credentials (prefer Service Account JSON)
   const spreadsheetId = Deno.env.get('GOOGLE_SHEETS_SPREADSHEET_ID');
-  const accessToken = Deno.env.get('GOOGLE_OAUTH_ACCESS_TOKEN');
+  const serviceAccountJson = Deno.env.get('GOOGLE_SERVICE_ACCOUNT_JSON');
+  const staticAccessToken = Deno.env.get('GOOGLE_OAUTH_ACCESS_TOKEN');
 
-  if (!spreadsheetId || !accessToken) {
+  if (!spreadsheetId || (!serviceAccountJson && !staticAccessToken)) {
     return jsonResponse(
       {
         status: 'awaiting_config',
         message:
-          'Google Sheets sync is ready but awaiting server-side secrets (GOOGLE_SHEETS_SPREADSHEET_ID and GOOGLE_OAUTH_ACCESS_TOKEN).',
+          'Google Sheets sync is ready but awaiting server-side secrets (GOOGLE_SHEETS_SPREADSHEET_ID and GOOGLE_SERVICE_ACCOUNT_JSON).',
       },
       503
     );
@@ -146,17 +234,36 @@ Deno.serve(async (req: Request) => {
       status: 'dry_run',
       pendingCount: pendingRows.length,
       sheetRange,
+      authMode: serviceAccountJson ? 'service_account_jwt' : 'static_oauth_token',
     });
   }
 
-  // 5. Append rows to Google Sheets API v4 (strictly allowlisted Google host)
+  // 5. Acquire OAuth2 access token via Service Account RS256 JWT (or fallback token)
+  let accessToken = staticAccessToken || '';
+  if (serviceAccountJson) {
+    try {
+      accessToken = await mintServiceAccountAccessToken(serviceAccountJson);
+    } catch (err) {
+      return jsonResponse(
+        {
+          error: err instanceof Error ? err.message : 'Failed to exchange Google Service Account JWT.',
+          status: 'auth_error',
+        },
+        502
+      );
+    }
+  }
+
+  // 6. Append formula-safe RAW values to Google Sheets API v4 (strictly allowlisted Google host)
   const values = pendingRows.map((row) =>
-    Array.isArray(row.row_values) ? row.row_values : [String(row.event_type), String(row.created_at)]
+    Array.isArray(row.row_values)
+      ? row.row_values.map((cell) => sanitizeSheetCell(cell))
+      : [sanitizeSheetCell(row.event_type), sanitizeSheetCell(row.created_at)]
   );
 
   const sheetsUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
     spreadsheetId
-  )}/values/${encodeURIComponent(sheetRange)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
+  )}/values/${encodeURIComponent(sheetRange)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
 
   const googleRes = await fetch(sheetsUrl, {
     method: 'POST',
@@ -200,5 +307,7 @@ Deno.serve(async (req: Request) => {
     status: 'ok',
     synced: syncedIds.length,
     sheetRange,
+    valueInputOption: 'RAW',
+    authMode: serviceAccountJson ? 'service_account_jwt' : 'static_oauth_token',
   });
 });

@@ -634,17 +634,17 @@ AS $$
 $$;
 
 -- 9. COMPOSITE INDEXES FOR 1,500+ STUDENTS & HIGH CONCURRENCY
-CREATE INDEX IF NOT EXISTS idx_students_class_section_status ON public.students (class_id, section_id, status);
+CREATE INDEX IF NOT EXISTS idx_students_class_section_active ON public.students (class_id, section_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_attendance_student_date ON public.attendance (student_id, date DESC);
 CREATE INDEX IF NOT EXISTS idx_attendance_date_status ON public.attendance (date DESC, status);
 CREATE INDEX IF NOT EXISTS idx_period_att_class_section_date ON public.period_attendance (class_id, section_id, date DESC);
 CREATE INDEX IF NOT EXISTS idx_marks_exam_student_subject ON public.marks (exam_id, student_id, subject_id);
 CREATE INDEX IF NOT EXISTS idx_fee_assignments_student_due ON public.student_fee_assignments (student_id, due_date, status);
 CREATE INDEX IF NOT EXISTS idx_payment_submissions_status_created ON public.payment_submissions (status, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_rfid_events_card_ts ON public.rfid_events (card_uid, event_timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_rfid_events_device_ts ON public.rfid_events (device_id, event_timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_rfid_events_card_ts ON public.rfid_attendance_events (card_uid, event_timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_rfid_events_device_ts ON public.rfid_attendance_events (device_id, event_timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_library_issues_member_status ON public.library_issues (member_id, status);
-CREATE INDEX IF NOT EXISTS idx_expenses_dept_status_date ON public.expenses (department, status, expense_date DESC);
+CREATE INDEX IF NOT EXISTS idx_expenses_dept_status_date ON public.expenses (department_id, approval_status, expense_date DESC);
 CREATE INDEX IF NOT EXISTS idx_notif_attempts_status_retry ON public.notification_delivery_attempts (status, next_retry_at);
 CREATE INDEX IF NOT EXISTS idx_security_login_created ON public.security_login_attempts (created_at DESC, status);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON public.audit_logs (created_at DESC);

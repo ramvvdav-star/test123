@@ -177,6 +177,7 @@ export interface ProcessRfidTapInput {
   hardwareAuthenticated?: boolean;
   offlineQueued?: boolean;
   cooldownSeconds?: number;
+  targetParentUserId?: string | null;
 }
 
 export interface ProcessRfidTapResult {
@@ -419,7 +420,7 @@ export function processRfidScanEvent(input: ProcessRfidTapInput): ProcessRfidTap
   const notification: NotificationItem = {
     id: `notif-rfid-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     target_role: 'parent',
-    target_user_id: null,
+    target_user_id: input.targetParentUserId ?? null,
     category: 'RFID',
     title: `${input.isSimulated ? '[Demo Sim] ' : ''}RFID Gate ${resolvedDirection}: ${student?.full_name || cleanUid}`,
     body: `${studentLabel} recorded ${resolvedDirection.toLowerCase()} at ${device.location} (${timeLabel}).`,

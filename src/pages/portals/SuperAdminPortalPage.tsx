@@ -47,8 +47,10 @@ import { SchoolCalendarModule } from '../../components/erp/SchoolCalendarModule'
 import { SchoolManagementModule } from '../../components/erp/SchoolManagementModule';
 import { StudentProfileModal } from '../../components/erp/StudentProfileModal';
 import { SystemOperationsMonitor } from '../../components/erp/SystemOperationsMonitor';
+import { TeacherAllocationMatrix } from '../../components/erp/TeacherAllocationMatrix';
 import { TimetableGeneratorModule } from '../../components/erp/TimetableGeneratorModule';
 import { TransportManagementModule } from '../../components/erp/TransportManagementModule';
+import { UnifiedAdmissionWizard } from '../../components/erp/UnifiedAdmissionWizard';
 import { UserManagementModule } from '../../components/erp/UserManagementModule';
 import { ConfirmModal } from '../../components/MotionPrimitives';
 import { SeoHead } from '../../components/SeoHead';
@@ -71,11 +73,13 @@ type SuperAdminTab =
   | 'exams'
   | 'notifications'
   | 'timetable'
+  | 'teacher_allocation'
   | 'inventory'
   | 'library'
   | 'documents'
   | 'calendar'
   | 'admissions'
+  | 'unified_admission'
   | 'hr'
   | 'rfid'
   | 'transport'
@@ -200,6 +204,7 @@ export const SuperAdminPortalPage: React.FC = () => {
     { id: 'exams', label: 'Examination Controller', icon: Award },
     { id: 'notifications', label: 'Broadcast & Alerts', icon: BellRing },
     { id: 'timetable', label: 'Timetable & Substitutes', icon: CalendarClock },
+    { id: 'teacher_allocation', label: 'Teacher Allocation Matrix', icon: BookOpen },
     { id: 'inventory', label: 'Inventory & Assets', icon: Boxes },
     { id: 'library', label: 'Library Oversight', icon: BookOpen },
     {
@@ -215,6 +220,7 @@ export const SuperAdminPortalPage: React.FC = () => {
       icon: UserPlus,
       badge: kpis.pendingAdmissions > 0 ? kpis.pendingAdmissions : undefined,
     },
+    { id: 'unified_admission', label: 'Unified Admission Wizard', icon: UserPlus },
     {
       id: 'hr',
       label: 'Employee & HR',
@@ -468,11 +474,13 @@ export const SuperAdminPortalPage: React.FC = () => {
       {activeTab === 'exams' && <ExaminationManagementModule mode="controller" />}
       {activeTab === 'notifications' && <NotificationManagerModule />}
       {activeTab === 'timetable' && <TimetableGeneratorModule />}
+      {activeTab === 'teacher_allocation' && <TeacherAllocationMatrix notify={notify} />}
       {activeTab === 'inventory' && <InventoryManagementModule />}
       {activeTab === 'library' && <LibraryManagementModule mode="librarian" />}
       {activeTab === 'documents' && <DocumentManagementModule role="super_admin" canVerify />}
       {activeTab === 'calendar' && <SchoolCalendarModule role="super_admin" canEdit />}
       {activeTab === 'admissions' && <AdmissionManagementModule />}
+      {activeTab === 'unified_admission' && <UnifiedAdmissionWizard notify={notify} />}
       {activeTab === 'hr' && <HrManagementModule canApproveLeaves />}
       {activeTab === 'rfid' && <RfidManagementModule />}
       {activeTab === 'transport' && <TransportManagementModule />}

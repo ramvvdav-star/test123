@@ -31,6 +31,7 @@ import { useSchoolData } from '../../context/SchoolDataContext';
 import { PortalLayout, type PortalNavItem } from '../../layouts/PortalLayout';
 import { StudentProfileLink, TeacherProfileLink } from '../../components/erp/ProfileLink';
 import { getProfileRoute } from '../../services/rbacEngine';
+import { isSupabaseConfigured } from '../../lib/supabase';
 import { schoolRepository } from '../../services/repository';
 import type {
   AttendanceRecord,
@@ -92,7 +93,7 @@ export const TeacherPortalPage: React.FC = () => {
 
   const teacher =
     data.teachers.find((t) => t.id === user?.linkedEntityId || t.user_id === user?.id) ||
-    data.teachers[0];
+    (isSupabaseConfigured ? undefined : data.teachers[0]);
 
   const myAssignments = useMemo(
     () => data.teacherAssignments.filter((ta) => ta.teacher_id === teacher?.id),
@@ -108,6 +109,7 @@ export const TeacherPortalPage: React.FC = () => {
   const [attDraft, setAttDraft] = useState<
     Record<string, { status: AttendanceStatus; remarks: string }>
   >({});
+  const [confirmMarkAll, setConfirmMarkAll] = useState(false);
 
   const [newHw, setNewHw] = useState({
     class_id: myAssignments[0]?.class_id || data.classes[0]?.id || 'cls-10',
@@ -119,9 +121,13 @@ export const TeacherPortalPage: React.FC = () => {
     attachment_url: '',
     attachment_name: '',
   });
+  const [hwTargetSectionIds, setHwTargetSectionIds] = useState<string[]>(
+    mySectionIds[0] ? [mySectionIds[0]] : []
+  );
 
   const [newMat, setNewMat] = useState({
     class_id: myAssignments[0]?.class_id || data.classes[0]?.id || 'cls-10',
+    section_id: mySectionIds[0] || '',
     subject_id: myAssignments[0]?.subject_id || data.subjects[0]?.id || 'sub-math10',
     title: '',
     description: '',
@@ -535,14 +541,60 @@ export const TeacherPortalPage: React.FC = () => {
                 className="px-3 py-2 rounded-lg border border-[#0F294A]/20 font-mono"
               />
             </div>
-            <button
-              type="button"
-              onClick={handleSaveAttendance}
-              className="ml-auto px-5 py-2.5 rounded-lg bg-[#0F294A] text-white font-semibold hover:bg-[#1B4170] cursor-pointer"
-            >
-              Save Attendance &amp; Notify Parents
-            </button>
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={() => setConfirmMarkAll(true)}
+                className="px-4 py-2.5 rounded-lg border border-[#0F294A]/20 bg-[#F7F6F1] text-[#0F294A] font-semibold hover:bg-[#EAE7DC] cursor-pointer"
+              >
+                Mark All Present
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveAttendance}
+                className="px-5 py-2.5 rounded-lg bg-[#0F294A] text-white font-semibold hover:bg-[#1B4170] cursor-pointer"
+              >
+                Save Attendance &amp; Notify Parents
+              </button>
+            </div>
           </div>
+
+          {confirmMarkAll && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+              <p>
+                <strong>Confirm bulk action:</strong> Set all{' '}
+                <strong>{sectionStudents.length}</strong> students in this section to{' '}
+                <strong>Present</strong> for <span className="font-mono">{attDate}</span>? (You can
+                still adjust individual absences before saving.)
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmMarkAll(false)}
+                  className="px-3 py-1.5 rounded-lg border border-amber-400 bg-white font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttDraft((prev) => {
+                      const next = { ...prev };
+                      for (const stu of sectionStudents) {
+                        next[stu.id] = { status: 'Present', remarks: next[stu.id]?.remarks || '' };
+                      }
+                      return next;
+                    });
+                    setConfirmMarkAll(false);
+                    notify(`Marked ${sectionStudents.length} students Present in draft. Click Save to commit.`);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#0F294A] text-white font-semibold cursor-pointer"
+                >
+                  Confirm All Present
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="bg-white border border-[#0F294A]/12 rounded-2xl overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
@@ -623,28 +675,63 @@ export const TeacherPortalPage: React.FC = () => {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!newHw.title.trim()) return;
-              const hw: HomeworkItem = {
-                id: `hw-${Date.now()}`,
-                class_id: newHw.class_id,
-                section_id: newHw.section_id,
-                subject_id: newHw.subject_id,
-                teacher_id: teacher?.id || 'tch-1',
-                title: newHw.title.trim(),
-                instructions: newHw.instructions.trim(),
-                due_date: newHw.due_date,
-                attachment_url: newHw.attachment_url,
-                attachment_name: newHw.attachment_name,
-                created_at: new Date().toISOString().slice(0, 10),
-              };
-              await upsertHomework(hw);
+              const selectedSections =
+                hwTargetSectionIds.length > 0 ? hwTargetSectionIds : [newHw.section_id];
+              const authorizedSections =
+                mySectionIds.length > 0
+                  ? selectedSections.filter((sid) => mySectionIds.includes(sid))
+                  : selectedSections;
+              if (authorizedSections.length === 0) {
+                notify('Select at least one authorized section assigned to you.');
+                return;
+              }
+              for (const secId of authorizedSections) {
+                const sec = data.sections.find((s) => s.id === secId);
+                const hw: HomeworkItem = {
+                  id: `hw-${Date.now()}-${secId}`,
+                  class_id: sec?.class_id || newHw.class_id,
+                  section_id: secId,
+                  subject_id: newHw.subject_id,
+                  teacher_id: teacher?.id || 'tch-1',
+                  title: newHw.title.trim(),
+                  instructions: newHw.instructions.trim(),
+                  due_date: newHw.due_date,
+                  attachment_url: newHw.attachment_url,
+                  attachment_name: newHw.attachment_name,
+                  created_at: new Date().toISOString().slice(0, 10),
+                };
+                await upsertHomework(hw);
+              }
               setNewHw({ ...newHw, title: '', instructions: '', attachment_url: '', attachment_name: '' });
-              notify('Homework published to Student & Parent portals.');
+              notify(`Homework published to ${authorizedSections.length} section(s).`);
             }}
             className="bg-white border border-[#0F294A]/12 rounded-2xl p-5 space-y-3"
           >
-            <p className="font-semibold uppercase tracking-wider text-[#B68F43]">
-              Assign New Homework
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold uppercase tracking-wider text-[#B68F43]">
+                Assign New Homework (Authorized Sections)
+              </p>
+              {data.homework.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const prev =
+                      data.homework.find((h) => h.teacher_id === teacher?.id) || data.homework[0];
+                    if (!prev) return;
+                    setNewHw((curr) => ({
+                      ...curr,
+                      subject_id: prev.subject_id,
+                      title: `${prev.title} (Copy)`,
+                      instructions: prev.instructions,
+                    }));
+                    notify('Copied previous homework text into draft.');
+                  }}
+                  className="px-3 py-1 rounded-lg border border-[#0F294A]/20 text-[#0F294A] font-semibold hover:bg-[#F7F6F1] cursor-pointer"
+                >
+                  Copy Previous Homework
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <input
                 type="text"
@@ -659,7 +746,10 @@ export const TeacherPortalPage: React.FC = () => {
                 onChange={(e) => setNewHw({ ...newHw, subject_id: e.target.value })}
                 className="px-3 py-2 rounded-lg border border-[#0F294A]/20 bg-white"
               >
-                {data.subjects.map((sub) => (
+                {(myAssignments.length > 0
+                  ? data.subjects.filter((sb) => myAssignments.some((a) => a.subject_id === sb.id))
+                  : data.subjects
+                ).map((sub) => (
                   <option key={sub.id} value={sub.id}>
                     {sub.name}
                   </option>
@@ -671,6 +761,40 @@ export const TeacherPortalPage: React.FC = () => {
                 onChange={(e) => setNewHw({ ...newHw, due_date: e.target.value })}
                 className="px-3 py-2 rounded-lg border border-[#0F294A]/20 font-mono"
               />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-[#525B66]">Publish to sections:</span>
+              {data.sections
+                .filter((sec) => mySectionIds.length === 0 || mySectionIds.includes(sec.id))
+                .map((sec) => {
+                  const cls = data.classes.find((c) => c.id === sec.class_id)?.name;
+                  const checked = hwTargetSectionIds.includes(sec.id);
+                  return (
+                    <label
+                      key={sec.id}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer ${
+                        checked
+                          ? 'border-[#0F294A] bg-[#0F294A]/5 text-[#0F294A] font-semibold'
+                          : 'border-[#0F294A]/15 text-[#525B66]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setHwTargetSectionIds((prev) =>
+                            prev.includes(sec.id)
+                              ? prev.filter((id) => id !== sec.id)
+                              : [...prev, sec.id]
+                          )
+                        }
+                      />
+                      <span>
+                        {cls}-{sec.name}
+                      </span>
+                    </label>
+                  );
+                })}
             </div>
             <textarea
               rows={2}
@@ -795,10 +919,11 @@ export const TeacherPortalPage: React.FC = () => {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!newMat.title.trim()) return;
+              const chosenSec = data.sections.find((s) => s.id === newMat.section_id);
               await upsertStudyMaterial({
                 id: `mat-${Date.now()}`,
-                class_id: newMat.class_id,
-                section_id: null,
+                class_id: chosenSec?.class_id || newMat.class_id,
+                section_id: newMat.section_id || null,
                 subject_id: newMat.subject_id,
                 teacher_id: teacher?.id || 'tch-1',
                 title: newMat.title.trim(),
@@ -816,7 +941,7 @@ export const TeacherPortalPage: React.FC = () => {
             <p className="font-semibold uppercase tracking-wider text-[#B68F43]">
               Upload Study Material (Notes / PDFs / Worksheets)
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <input
                 type="text"
                 required
@@ -826,11 +951,39 @@ export const TeacherPortalPage: React.FC = () => {
                 className="px-3 py-2 rounded-lg border border-[#0F294A]/20"
               />
               <select
+                value={newMat.section_id}
+                onChange={(e) => {
+                  const secId = e.target.value;
+                  const sec = data.sections.find((s) => s.id === secId);
+                  setNewMat({
+                    ...newMat,
+                    section_id: secId,
+                    class_id: sec?.class_id || newMat.class_id,
+                  });
+                }}
+                className="px-3 py-2 rounded-lg border border-[#0F294A]/20 bg-white"
+              >
+                <option value="">All sections in selected class</option>
+                {data.sections
+                  .filter((sec) => mySectionIds.length === 0 || mySectionIds.includes(sec.id))
+                  .map((sec) => {
+                    const cls = data.classes.find((c) => c.id === sec.class_id)?.name;
+                    return (
+                      <option key={sec.id} value={sec.id}>
+                        {cls} – Section {sec.name}
+                      </option>
+                    );
+                  })}
+              </select>
+              <select
                 value={newMat.subject_id}
                 onChange={(e) => setNewMat({ ...newMat, subject_id: e.target.value })}
                 className="px-3 py-2 rounded-lg border border-[#0F294A]/20 bg-white"
               >
-                {data.subjects.map((sub) => (
+                {(myAssignments.length > 0
+                  ? data.subjects.filter((sb) => myAssignments.some((a) => a.subject_id === sb.id))
+                  : data.subjects
+                ).map((sub) => (
                   <option key={sub.id} value={sub.id}>
                     {sub.name}
                   </option>

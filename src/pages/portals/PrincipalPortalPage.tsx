@@ -34,6 +34,7 @@ import { RfidManagementModule } from '../../components/erp/RfidManagementModule'
 import { SchoolCalendarModule } from '../../components/erp/SchoolCalendarModule';
 import { SchoolManagementModule } from '../../components/erp/SchoolManagementModule';
 import { StudentProfileModal } from '../../components/erp/StudentProfileModal';
+import { TeacherAllocationMatrix } from '../../components/erp/TeacherAllocationMatrix';
 import { TimetableGeneratorModule } from '../../components/erp/TimetableGeneratorModule';
 import { UserManagementModule } from '../../components/erp/UserManagementModule';
 import { SeoHead } from '../../components/SeoHead';
@@ -55,6 +56,7 @@ type PrincipalTab =
   | 'finance'
   | 'reports'
   | 'academics'
+  | 'teacher_allocation'
   | 'exams'
   | 'timetable'
   | 'inventory'
@@ -143,6 +145,7 @@ export const PrincipalPortalPage: React.FC = () => {
       : []),
     { id: 'exams', label: 'Exams & Results', icon: Award },
     { id: 'timetable', label: 'Timetable & Substitutes', icon: CalendarClock },
+    { id: 'teacher_allocation', label: 'Teacher Allocation Matrix', icon: BookOpen },
     { id: 'academics', label: 'Academic & Staff Overview', icon: BookOpen },
     { id: 'inventory', label: 'Inventory & Assets', icon: Boxes },
     { id: 'documents', label: 'Document Vault', icon: FolderLock },
@@ -644,6 +647,7 @@ export const PrincipalPortalPage: React.FC = () => {
       )}
 
       {activeTab === 'exams' && <ExaminationManagementModule mode="controller" />}
+      {activeTab === 'teacher_allocation' && <TeacherAllocationMatrix notify={notify} />}
       {activeTab === 'timetable' && <TimetableGeneratorModule />}
       {activeTab === 'inventory' && <InventoryManagementModule />}
       {activeTab === 'documents' && <DocumentManagementModule role="principal" canVerify />}

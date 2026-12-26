@@ -12,6 +12,7 @@ import {
   Scale,
   Search,
   ShieldCheck,
+  Wallet,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSchoolData } from '../../context/SchoolDataContext';
@@ -20,6 +21,7 @@ import type { FeeReceipt } from '../../types/school';
 import { AccountantDashboardTab } from './AccountantDashboardTab';
 import { AccountingAuditTab } from './AccountingAuditTab';
 import { CashbookTab } from './CashbookTab';
+import { CollectFeesWizard } from './CollectFeesWizard';
 import { FeeComponentsStructuresTab } from './FeeComponentsStructuresTab';
 import { FinancialAdjustmentsTab } from './FinancialAdjustmentsTab';
 import { FinancialReportsTab } from './FinancialReportsTab';
@@ -31,6 +33,7 @@ import { RefundsCarryForwardTab } from './RefundsCarryForwardTab';
 
 export type AccountingSubTab =
   | 'dashboard'
+  | 'collect'
   | 'verification'
   | 'components'
   | 'offline'
@@ -77,6 +80,7 @@ export const AccountingWorkspace: React.FC<{
     badge?: number;
   }> = [
     { id: 'dashboard', label: 'Accounting Overview', icon: LayoutDashboard },
+    { id: 'collect', label: 'Collect Fees Counter', icon: Wallet },
     { id: 'verification', label: 'UPI QR & Verification', icon: CheckSquare, badge: pendingCount },
     { id: 'components', label: 'Fee Components & Dues', icon: Layers },
     { id: 'offline', label: 'Offline & Cheques', icon: Banknote },
@@ -160,6 +164,15 @@ export const AccountingWorkspace: React.FC<{
           data={data}
           selectedSessionId={selectedSessionId}
           onSwitchSubTab={(t) => setSubTab(t as AccountingSubTab)}
+        />
+      )}
+
+      {subTab === 'collect' && (
+        <CollectFeesWizard
+          selectedSessionId={selectedSessionId}
+          canMutate={canMutate}
+          onViewReceipt={(rcp) => setActiveReceipt(rcp)}
+          notify={notify}
         />
       )}
 

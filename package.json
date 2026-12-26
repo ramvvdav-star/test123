@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/rbac_and_payment_integrity.test.ts && tsx --test tests/erp-hardening.test.ts && tsx --test tests/master-upgrade.test.ts"
+    "test": "tsx tests/rbac_and_payment_integrity.test.ts && tsx --test tests/erp-hardening.test.ts && tsx --test tests/master-upgrade.test.ts && tsx --test tests/master-implementation.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -4,6 +4,7 @@ import {
   BookOpen,
   CalendarCheck,
   CalendarDays,
+  CheckCircle2,
   Clock,
   CreditCard,
   FolderLock,
@@ -11,6 +12,7 @@ import {
   Library,
   Lock,
   Printer,
+  Upload,
   User,
 } from 'lucide-react';
 import { ReceiptDocumentModal } from '../../components/accounting/ReceiptDocumentModal';
@@ -22,11 +24,13 @@ import { SeoHead } from '../../components/SeoHead';
 import { useAuth } from '../../context/AuthContext';
 import { useSchoolData } from '../../context/SchoolDataContext';
 import { PortalLayout, type PortalNavItem } from '../../layouts/PortalLayout';
+import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   formatINR,
   getAssignmentNetPayable,
   getAssignmentRemaining,
 } from '../../services/accountingEngine';
+import { sanitizeUrl, schoolRepository } from '../../services/repository';
 import type { FeeReceipt } from '../../types/school';
 
 type StudentTab =
@@ -46,18 +50,41 @@ export const StudentPortalPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<StudentTab>('overview');
   const [toast, setToast] = useState<string | null>(null);
   const [submissionText, setSubmissionText] = useState<Record<string, string>>({});
+  const [submissionFiles, setSubmissionFiles] = useState<Record<string, { name: string; url: string }>>({});
+  const [timetableView, setTimetableView] = useState<'today' | 'week'>('today');
   const [selectedReceipt, setSelectedReceipt] = useState<FeeReceipt | null>(null);
 
-  // Strictly scoped to this student's record only
+  // Strictly scoped to this student's record only — zero cross-student fallback in Production Mode
   const student =
     data.students.find((s) => s.id === user?.linkedEntityId || s.user_id === user?.id) ||
-    data.students[0];
+    (isSupabaseConfigured ? undefined : data.students[0]);
 
   const myClass = data.classes.find((c) => c.id === student?.class_id);
   const mySection = data.sections.find((s) => s.id === student?.section_id);
-  const myTimetable = data.timetable.filter((tt) => tt.class_id === student?.class_id);
-  const myHomework = data.homework.filter((hw) => hw.class_id === student?.class_id);
-  const myMaterials = data.studyMaterials.filter((m) => m.class_id === student?.class_id);
+  const myTimetable = student
+    ? data.timetable.filter(
+        (tt) => tt.class_id === student.class_id && tt.section_id === student.section_id
+      )
+    : [];
+  const todayDayName = new Date().toLocaleDateString('en-US', { weekday: 'long' });
+  const visibleTimetable =
+    timetableView === 'today'
+      ? myTimetable.filter((tt) => tt.day_of_week.toLowerCase() === todayDayName.toLowerCase())
+      : myTimetable;
+  const myHomework = student
+    ? data.homework.filter(
+        (hw) =>
+          hw.class_id === student.class_id &&
+          (!hw.section_id || hw.section_id === student.section_id)
+      )
+    : [];
+  const myMaterials = student
+    ? data.studyMaterials.filter(
+        (m) =>
+          m.class_id === student.class_id &&
+          (!m.section_id || m.section_id === student.section_id)
+      )
+    : [];
   const myAttendance = data.attendance.filter((a) => a.student_id === student?.id);
   const myRfidEvents = data.rfidEvents.filter((e) => e.student_id === student?.id);
   const myTransport = data.studentTransport.find(
@@ -147,28 +174,76 @@ export const StudentPortalPage: React.FC = () => {
             </div>
           </div>
 
+          {!student && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-xs text-amber-900">
+              <p className="font-semibold">Student Record Not Linked Yet</p>
+              <p className="mt-1">
+                Your login account is not yet linked to an enrolled student profile. Please contact
+                the school administration office to complete onboarding.
+              </p>
+            </div>
+          )}
+
           <div className="bg-white border border-[#0F294A]/12 rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-serif text-xl font-semibold text-[#0F294A]">Class Timetable</h3>
-              <Clock className="w-4 h-4 text-[#B68F43]" aria-hidden="true" />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#B68F43]" aria-hidden="true" />
+                <h3 className="font-serif text-xl font-semibold text-[#0F294A]">
+                  {timetableView === 'today'
+                    ? `Today's Timetable (${todayDayName})`
+                    : 'Weekly Class Timetable'}
+                </h3>
+              </div>
+              <div className="inline-flex rounded-lg border border-[#0F294A]/15 overflow-hidden text-xs">
+                <button
+                  type="button"
+                  onClick={() => setTimetableView('today')}
+                  className={`px-3 py-1.5 font-semibold cursor-pointer ${
+                    timetableView === 'today'
+                      ? 'bg-[#0F294A] text-white'
+                      : 'bg-white text-[#525B66]'
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTimetableView('week')}
+                  className={`px-3 py-1.5 font-semibold cursor-pointer ${
+                    timetableView === 'week'
+                      ? 'bg-[#0F294A] text-white'
+                      : 'bg-white text-[#525B66]'
+                  }`}
+                >
+                  Full Week
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-              {myTimetable.map((slot) => {
-                const sub = data.subjects.find((s) => s.id === slot.subject_id)?.name;
-                const tch = data.teachers.find((t) => t.id === slot.teacher_id)?.full_name;
-                return (
-                  <div key={slot.id} className="p-4 rounded-xl bg-[#F7F6F1] space-y-1">
-                    <p className="font-mono text-[#B68F43]">
-                      {slot.day_of_week} · {slot.time_range}
-                    </p>
-                    <p className="font-semibold text-[#0F294A]">{sub}</p>
-                    <p className="text-[#525B66]">
-                      {tch} · {slot.room}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
+            {visibleTimetable.length === 0 ? (
+              <p className="text-xs text-[#525B66]">
+                {timetableView === 'today'
+                  ? `No classes scheduled for ${todayDayName}. Switch to Full Week to view your complete section timetable.`
+                  : 'No timetable periods assigned to your section yet.'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                {visibleTimetable.map((slot) => {
+                  const sub = data.subjects.find((s) => s.id === slot.subject_id)?.name;
+                  const tch = data.teachers.find((t) => t.id === slot.teacher_id)?.full_name;
+                  return (
+                    <div key={slot.id} className="p-4 rounded-xl bg-[#F7F6F1] space-y-1">
+                      <p className="font-mono text-[#B68F43]">
+                        {slot.day_of_week} · {slot.time_range}
+                      </p>
+                      <p className="font-semibold text-[#0F294A]">{sub}</p>
+                      <p className="text-[#525B66]">
+                        {tch} · {slot.room}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -201,14 +276,27 @@ export const StudentPortalPage: React.FC = () => {
                   <p className="text-[#1E242B]">{hw.instructions}</p>
 
                   {existingSub ? (
-                    <div className="bg-white p-3 rounded-lg border border-[#0F294A]/12 space-y-1">
-                      <p className="font-semibold text-emerald-700">
-                        Submitted ({existingSub.status})
-                        {existingSub.marks_obtained !== null
-                          ? ` — Marks: ${existingSub.marks_obtained}/${existingSub.max_marks}`
-                          : ''}
+                    <div className="bg-white p-3 rounded-lg border border-[#0F294A]/12 space-y-1.5">
+                      <p className="font-semibold text-emerald-700 inline-flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>
+                          {existingSub.status === 'Graded' ? 'Graded' : 'Submitted'}
+                          {existingSub.marks_obtained !== null
+                            ? ` — Marks: ${existingSub.marks_obtained}/${existingSub.max_marks}`
+                            : ''}
+                        </span>
                       </p>
                       <p className="text-[#525B66]">{existingSub.submission_text}</p>
+                      {existingSub.attachment_url && (
+                        <a
+                          href={sanitizeUrl(existingSub.attachment_url)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-block font-mono text-[11px] text-[#1B4170] underline"
+                        >
+                          View Uploaded Attachment
+                        </a>
+                      )}
                       {existingSub.teacher_feedback && (
                         <p className="text-[#0F294A] font-medium">
                           Teacher Feedback: {existingSub.teacher_feedback}
@@ -216,38 +304,83 @@ export const StudentPortalPage: React.FC = () => {
                       )}
                     </div>
                   ) : (
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        placeholder="Write your assignment response or link..."
-                        value={draft}
-                        onChange={(e) =>
-                          setSubmissionText((prev) => ({ ...prev, [hw.id]: e.target.value }))
-                        }
-                        className="flex-1 px-3 py-2 rounded-lg border border-[#0F294A]/20 bg-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!draft.trim() || !student) return;
-                          await submitHomework({
-                            id: `sub-${Date.now()}`,
-                            homework_id: hw.id,
-                            student_id: student.id,
-                            submission_text: draft.trim(),
-                            attachment_url: '',
-                            submitted_at: new Date().toISOString().slice(0, 10),
-                            marks_obtained: null,
-                            max_marks: 20,
-                            teacher_feedback: '',
-                            status: 'Submitted',
-                          });
-                          notify('Assignment submitted to teacher for grading.');
-                        }}
-                        className="px-4 py-2 rounded-lg bg-[#0F294A] text-white font-semibold cursor-pointer"
-                      >
-                        Submit Homework
-                      </button>
+                    <div className="space-y-2">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          placeholder="Write your assignment response or link..."
+                          value={draft}
+                          onChange={(e) =>
+                            setSubmissionText((prev) => ({ ...prev, [hw.id]: e.target.value }))
+                          }
+                          className="flex-1 px-3 py-2 rounded-lg border border-[#0F294A]/20 bg-white"
+                        />
+                        <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#0F294A]/20 bg-white text-[#0F294A] cursor-pointer hover:bg-[#F7F6F1]">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span className="truncate max-w-[140px]">
+                            {submissionFiles[hw.id]?.name || 'Attach PDF/Photo'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="application/pdf,image/png,image/jpeg,image/webp"
+                            className="sr-only"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              try {
+                                const uploaded = await schoolRepository.uploadPrivateDocument(
+                                  'student-documents',
+                                  file
+                                );
+                                setSubmissionFiles((prev) => ({
+                                  ...prev,
+                                  [hw.id]: { name: file.name, url: uploaded.signedUrl },
+                                }));
+                                notify(`Attached "${file.name}" (${Math.ceil(file.size / 1024)} KB).`);
+                              } catch (err) {
+                                notify(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to attach file. Allowed: PDF, JPG, PNG, WebP.'
+                                );
+                              }
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const attached = submissionFiles[hw.id];
+                            if ((!draft.trim() && !attached) || !student) return;
+                            await submitHomework({
+                              id: `sub-${Date.now()}`,
+                              homework_id: hw.id,
+                              student_id: student.id,
+                              submission_text:
+                                draft.trim() || `Submitted attachment: ${attached?.name || ''}`,
+                              attachment_url: attached?.url || '',
+                              submitted_at: new Date().toISOString().slice(0, 10),
+                              marks_obtained: null,
+                              max_marks: 20,
+                              teacher_feedback: '',
+                              status: 'Submitted',
+                            });
+                            setSubmissionText((prev) => ({ ...prev, [hw.id]: '' }));
+                            setSubmissionFiles((prev) => {
+                              const next = { ...prev };
+                              delete next[hw.id];
+                              return next;
+                            });
+                            notify('Assignment submitted to teacher for grading.');
+                          }}
+                          className="px-4 py-2 rounded-lg bg-[#0F294A] text-white font-semibold cursor-pointer"
+                        >
+                          Submit Homework
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-[#525B66]">
+                        Status: Pending submission · Optional photo or PDF worksheet supported.
+                      </p>
                     </div>
                   )}
                 </div>

@@ -1034,6 +1034,33 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       .catch(() => {});
   };
 
+  const resolveParentUserIdsForStudent = (studentId: string): string[] => {
+    const linkedParentIds = data.studentParents
+      .filter((sp) => sp.student_id === studentId)
+      .map((sp) => sp.parent_id);
+    const ids = data.parents
+      .filter((p) => linkedParentIds.includes(p.id))
+      .map((p) => p.user_id || (!isSupabaseConfigured ? p.id : ''))
+      .filter(Boolean);
+    return Array.from(new Set(ids));
+  };
+
+  const pushStudentParentNotifications = async (
+    studentId: string,
+    payload: Omit<NotificationItem, 'id' | 'target_role' | 'target_user_id'>
+  ) => {
+    const parentUserIds = resolveParentUserIdsForStudent(studentId);
+    if (parentUserIds.length === 0) return;
+    for (const parentUserId of parentUserIds) {
+      await pushNotification({
+        ...payload,
+        id: `not-stu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        target_role: 'parent',
+        target_user_id: parentUserId,
+      });
+    }
+  };
+
   // Website CMS actions
   const saveSettings = async (next: SchoolSettings) => {
     const saved = await schoolRepository.updateSettings(next);
@@ -1253,18 +1280,20 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
       return { ...prev, attendance: next };
     });
-    const absentees = records.filter((r) => r.status === 'Absent').length;
-    await pushNotification({
-      id: `not-att-${Date.now()}`,
-      target_role: 'parent',
-      target_user_id: null,
-      category: 'Attendance',
-      title: 'Daily Attendance Updated',
-      body: `Attendance recorded for ${records[0]?.date ?? 'today'}${absentees > 0 ? ` (${absentees} absence marked)` : ''}.`,
-      link: '/portal/parent',
-      is_read: false,
-      created_at: new Date().toISOString(),
-    });
+    const absentOrLate = records.filter((r) => r.status === 'Absent' || r.status === 'Late');
+    const nowAtt = new Date().toISOString();
+    for (const rec of absentOrLate) {
+      const studentName =
+        data.students.find((s) => s.id === rec.student_id)?.full_name || 'Student';
+      await pushStudentParentNotifications(rec.student_id, {
+        category: 'Attendance',
+        title: `Attendance Alert: ${rec.status} (${studentName})`,
+        body: `${studentName} was marked ${rec.status} on ${rec.date}${rec.remarks ? ` — ${rec.remarks}` : ''}.`,
+        link: '/portal/parent',
+        is_read: false,
+        created_at: nowAtt,
+      });
+    }
   };
 
   const upsertHomework = async (hw: HomeworkItem) => {
@@ -1274,6 +1303,8 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       id: `not-hw-${Date.now()}`,
       target_role: 'student',
       target_user_id: null,
+      target_class_id: hw.class_id,
+      target_section_id: hw.section_id || null,
       category: 'Homework',
       title: `New Homework: ${hw.title}`,
       body: `Due ${hw.due_date}. Check My Academics for instructions.`,
@@ -2075,10 +2106,7 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       `Verified ₹${sub.amount} for ${studentName} (TXN ${receipt.transaction_ref}).`
     );
 
-    await pushNotification({
-      id: `not-rcp-${Date.now()}`,
-      target_role: 'parent',
-      target_user_id: null,
+    await pushStudentParentNotifications(sub.student_id, {
       category: 'Fees',
       title: `Payment Verified · Receipt ${receipt.receipt_number}`,
       body: `₹${sub.amount.toLocaleString('en-IN')} verified for ${studentName}. Remaining balance: ₹${remainingBalance.toLocaleString('en-IN')}.`,
@@ -2152,10 +2180,7 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       `Rejected ₹${sub.amount} for ${studentName}; zero ledger credit applied.`
     );
 
-    await pushNotification({
-      id: `not-rej-${Date.now()}`,
-      target_role: 'parent',
-      target_user_id: null,
+    await pushStudentParentNotifications(sub.student_id, {
       category: 'Fees',
       title: `Payment Submission Rejected (${studentName})`,
       body: `Reason: ${reason.trim()}. Please review and resubmit valid payment proof.`,
@@ -2373,10 +2398,7 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       `Recorded offline payment for ${studentName}.`
     );
 
-    await pushNotification({
-      id: `not-off-${Date.now()}`,
-      target_role: 'parent',
-      target_user_id: null,
+    await pushStudentParentNotifications(input.studentId, {
       category: 'Fees',
       title: `Fee Receipt Issued (${receipt.receipt_number})`,
       body: `${offlinePayment.method_label} payment of ₹${cleanAmount.toLocaleString('en-IN')} recorded for ${studentName}.`,
@@ -2432,10 +2454,7 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         'Bounced (No Ledger Credit)',
         `Cheque #${existing.cheque_number} for ${studentName} bounced: ${notes || 'Returned unpaid'}.`
       );
-      await pushNotification({
-        id: `not-chq-bnc-${Date.now()}`,
-        target_role: 'parent',
-        target_user_id: null,
+      await pushStudentParentNotifications(existing.student_id, {
         category: 'Fees',
         title: `Cheque Returned / Bounced (${studentName})`,
         body: `Cheque #${existing.cheque_number} for ₹${existing.amount.toLocaleString('en-IN')} was returned unpaid. Please contact Accounts Office.`,
@@ -2602,10 +2621,7 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       `Cheque #${existing.cheque_number} cleared for ${studentName} (₹${existing.amount}).`
     );
 
-    await pushNotification({
-      id: `not-chq-clr-${Date.now()}`,
-      target_role: 'parent',
-      target_user_id: null,
+    await pushStudentParentNotifications(existing.student_id, {
       category: 'Fees',
       title: `Cheque Cleared · Receipt ${receipt.receipt_number}`,
       body: `Cheque #${existing.cheque_number} (₹${existing.amount.toLocaleString('en-IN')}) cleared for ${studentName}.`,
@@ -3071,10 +3087,7 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }));
 
     const studentName = data.students.find((s) => s.id === params.studentId)?.full_name || 'Student';
-    await pushNotification({
-      id: `not-rem-${Date.now()}`,
-      target_role: 'parent',
-      target_user_id: null,
+    await pushStudentParentNotifications(params.studentId, {
       category: 'Fees',
       title: `Fee Reminder (${params.reminderType}) — ${studentName}`,
       body: params.message.trim(),
@@ -3565,6 +3578,13 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     isSimulated: boolean;
     offlineQueued?: boolean;
   }): Promise<{ accepted: boolean; reason: string; event: RfidAttendanceEvent }> => {
+    const matchedCard = data.rfidCards.find(
+      (c) => c.card_uid.trim().toUpperCase() === params.cardUid.trim().toUpperCase()
+    );
+    const linkedParentIds = matchedCard?.student_id
+      ? resolveParentUserIdsForStudent(matchedCard.student_id)
+      : [];
+
     const res = processRfidScanEvent({
       devices: data.rfidDevices,
       cards: data.rfidCards,
@@ -3578,7 +3598,17 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       isSimulated: params.isSimulated,
       hardwareAuthenticated: !params.isSimulated,
       offlineQueued: params.offlineQueued,
+      targetParentUserId: linkedParentIds[0] ?? null,
     });
+
+    const rfidNotifications: NotificationItem[] =
+      res.notification && linkedParentIds.length > 0
+        ? linkedParentIds.map((uid, idx) => ({
+            ...res.notification!,
+            id: idx === 0 ? res.notification!.id : `${res.notification!.id}-${idx}`,
+            target_user_id: uid,
+          }))
+        : [];
 
     setData((prev) => ({
       ...prev,
@@ -3588,26 +3618,27 @@ export const SchoolDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       rfidDevices: res.updatedDevice
         ? upsertById(prev.rfidDevices, res.updatedDevice)
         : prev.rfidDevices,
-      notifications: res.notification
-        ? [res.notification, ...prev.notifications]
-        : prev.notifications,
+      notifications:
+        rfidNotifications.length > 0
+          ? [...rfidNotifications, ...prev.notifications]
+          : prev.notifications,
     }));
 
     await Promise.all([
       schoolRepository.syncTableUpsert(
-        'rfid_events',
+        'rfid_attendance_events',
         res.eventRecord as unknown as Record<string, unknown>
       ),
       schoolRepository.syncTableUpsert(
         'rfid_device_logs',
         res.deviceLog as unknown as Record<string, unknown>
       ),
-      res.notification
-        ? schoolRepository.syncTableUpsert(
-            'notifications',
-            res.notification as unknown as Record<string, unknown>
-          )
-        : Promise.resolve(),
+      ...rfidNotifications.map((note) =>
+        schoolRepository.syncTableUpsert(
+          'notifications',
+          note as unknown as Record<string, unknown>
+        )
+      ),
     ]);
 
     return { accepted: res.accepted, reason: res.reason, event: res.eventRecord };
